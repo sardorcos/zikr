@@ -3,13 +3,19 @@ import Foundation
 /// Wire format between the iPhone app and the Apple Watch app (WatchConnectivity).
 ///
 /// The iPhone is the source of truth. It sends a `WatchSnapshot` (application context) after every
-/// change; the watch sends each tap as a `WatchTap` through `transferUserInfo`, which the system
-/// queues and delivers even if the phone is out of reach. Every tap has a UUID; the phone reports the
-/// IDs it has applied so the watch can drop them from its pending queue (exactly-once counting).
+/// change; the watch sends each tap as a `WatchTap` through `transferUserInfo` (queued, delivered in
+/// order even if the phone is out of reach) and, when the phone is reachable, also as a message so the
+/// iPhone app wakes up at once.
+///
+/// Exactly-once counting (protocol v2): every watch install numbers its taps with a monotonic `seq`.
+/// The phone applies a tap only if its `seq` is above the last one applied for that watch, and reports
+/// that watermark back (`acks`) only after the change is saved to disk. The watch then drops every
+/// pending tap with `seq <= ack`. No window of IDs can overflow.
 enum WatchSync {
     static let snapshotKey = "zikr.snapshot"
     static let tapKey = "zikr.tap"
-    /// How many applied tap IDs the phone echoes back in each snapshot.
+    static let messageKey = "zikr.tap.message"
+    /// Legacy (v1) taps without `seq`: how many applied IDs the phone remembers.
     static let appliedWindow = 300
 }
 
@@ -43,10 +49,13 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     /// App language raw value ("ru", "uz", "uz-Cyrl", "en").
     var language: String
     var haptics: Bool
+    /// Legacy v1 acknowledgements (tap IDs). Kept for taps queued by an older watch build.
     var applied: [UUID]
+    /// v2: highest saved `seq` per watch install ID. Optional so snapshots stored by 1.0 still decode.
+    var acks: [String: Int]? = nil
     var generatedAt: Date
 
-    static let empty = WatchSnapshot(items: [], activeID: nil, language: "", haptics: true, applied: [], generatedAt: .distantPast)
+    static let empty = WatchSnapshot(items: [], activeID: nil, language: "", haptics: true, applied: [], acks: nil, generatedAt: .distantPast)
 
     func encoded() -> Data? { try? JSONEncoder().encode(self) }
     static func decode(_ data: Data?) -> WatchSnapshot? {
@@ -63,6 +72,9 @@ struct WatchTap: Codable, Equatable, Identifiable, Sendable {
     var delta: Int
     /// When it happened on the wrist (attributes the tap to the right day).
     var at: Date
+    /// v2: watch install ID and monotonic sequence number (nil for taps from an older watch build).
+    var device: String? = nil
+    var seq: Int? = nil
 
     func encoded() -> Data? { try? JSONEncoder().encode(self) }
     static func decode(_ data: Data?) -> WatchTap? {
@@ -92,8 +104,13 @@ enum WatchEmulation {
         case .program:
             guard !item.steps.isEmpty else { return .none }
             if delta < 0 {
+                // Same as the phone's engine: at the start of a step, go back to the previous one.
                 if item.value > 0 {
                     item.value -= 1
+                    item.today = max(0, item.today - 1)
+                } else if item.stepIndex > 0 {
+                    item.stepIndex -= 1
+                    item.value = max(0, item.steps[min(item.stepIndex, item.steps.count - 1)].target - 1)
                     item.today = max(0, item.today - 1)
                 }
                 return .none

@@ -161,6 +161,7 @@ enum CounterEngine {
         counter.daily[day, default: 0] += 1
         counter.updatedAt = now
         counter.undoLog.append(TapRecord(day: day, at: now))
+        counter.extras.recordTap(at: now)
         if counter.undoLog.count > Limits.undoLog {
             counter.undoLog.removeFirst(counter.undoLog.count - Limits.undoLog)
         }
@@ -175,6 +176,7 @@ enum CounterEngine {
     static func undo(_ counter: inout Counter, now: Date = Date()) throws {
         guard let last = counter.undoLog.last, counter.value > 0 else { throw EngineError.nothingToUndo }
         counter.undoLog.removeLast()
+        counter.extras.recordUndo()
         counter.value -= 1
         let remaining = (counter.daily[last.day] ?? 0) - 1
         counter.daily[last.day] = remaining > 0 ? remaining : nil
@@ -225,6 +227,7 @@ enum ProgramEngine {
     static func create(title: String, steps drafts: [StepDraft], note: String, now: Date = Date()) throws -> Program {
         let clean = try Validate.title(title)
         var program = Program(title: clean, steps: try validatedSteps(drafts))
+        program.extras.symbol = "list.number"
         program.note = Validate.note(note)
         program.createdAt = now
         program.updatedAt = now
@@ -266,6 +269,7 @@ enum ProgramEngine {
         session.count += 1
         session.dayRuns.push(day)
         program.daily[day, default: 0] += 1
+        program.extras.recordTap(at: now)
         program.updatedAt = now
 
         guard session.count >= program.steps[session.stepIndex].target else {
@@ -301,6 +305,7 @@ enum ProgramEngine {
             program.session = (reopened.stepIndex == 0 && reopened.count == 0) ? nil : reopened
             decrement(&program.completions, done.day)
             decrement(&program.daily, tapDay)
+            program.extras.recordUndo()
             program.lastCompleted = nil
             program.updatedAt = now
             return
@@ -315,6 +320,7 @@ enum ProgramEngine {
         }
         let day = session.dayRuns.pop() ?? DayKey.key(now, calendar: calendar)
         decrement(&program.daily, day)
+        program.extras.recordUndo()
         program.updatedAt = now
         program.session = (session.stepIndex == 0 && session.count == 0) ? nil : session
     }
@@ -345,6 +351,8 @@ struct ItemStatus: Equatable, Sendable {
     /// For programs: "2/3".
     var stepPosition: String?
     var stepTitle: String?
+    /// A program run was just finished and no new run has started yet.
+    var completed: Bool = false
 
     var fraction: Double? {
         guard let target, target > 0 else { return nil }
@@ -377,7 +385,8 @@ enum Actions {
             let index = min(session.stepIndex, p.steps.count - 1)
             return ItemStatus(ref: ref, title: p.title, value: session.count, target: p.steps[index].target,
                               today: ProgramEngine.today(p, now: now),
-                              stepPosition: "\(index + 1)/\(p.steps.count)", stepTitle: p.steps[index].title)
+                              stepPosition: "\(index + 1)/\(p.steps.count)", stepTitle: p.steps[index].title,
+                              completed: p.session == nil && p.lastCompleted != nil)
         }
     }
 
@@ -447,7 +456,8 @@ enum Actions {
         }
     }
 
-    static func delete(_ ref: ItemRef, in data: inout ZikrData) {
+    static func delete(_ ref: ItemRef, in data: inout ZikrData, now: Date = Date()) {
+        data.deleted[ref.storageString] = now
         switch ref.kind {
         case .counter: data.counters.removeAll { $0.id == ref.id }
         case .program: data.programs.removeAll { $0.id == ref.id }

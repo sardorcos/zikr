@@ -41,6 +41,8 @@ struct ItemsView: View {
                     }
                 }
 
+                SharedGoalsSection()
+
                 Section {
                     NavigationLink {
                         ArchiveView()
@@ -81,7 +83,7 @@ struct ItemsView: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: store.icon(for: row.ref))
-                    .foregroundStyle(Color.zPrimary)
+                    .foregroundStyle(store.tint(for: row.ref))
                     .frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -89,6 +91,12 @@ struct ItemsView: View {
                     Text(row.subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
                 Spacer()
+                if Insights.isPlanned(store.data, row.ref, on: Date()) {
+                    let done = Insights.isDayDone(store.data, row.ref, day: DayKey.key(Date()))
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(done ? Color.zAccentText : Color.secondary)
+                        .accessibilityLabel(store.t(done ? "plan.doneToday" : "plan.today"))
+                }
                 if row.pinned {
                     Image(systemName: "pin.fill").foregroundStyle(Color.zAccentText)
                         .accessibilityLabel(store.t("items.pinned"))
@@ -110,6 +118,12 @@ struct ItemsView: View {
                 Label(store.t("action.edit"), systemImage: "pencil")
             }
             .tint(.gray)
+            if row.isProgram {
+                Button { store.duplicateProgram(row.ref.id) } label: {
+                    Label(store.t("action.duplicate"), systemImage: "plus.square.on.square")
+                }
+                .tint(Color.zPrimary)
+            }
         }
         .swipeActions(edge: .leading) {
             Button { store.togglePin(row.ref) } label: {

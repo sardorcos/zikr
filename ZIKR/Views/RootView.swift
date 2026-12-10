@@ -36,10 +36,17 @@ struct MainTabs: View {
                 SettingsView()
             }
         }
-        .sheet(item: $store.completion) { info in
-            CompletionSheet(info: info)
-                .presentationDetents([.medium])
+        // A banner, not a sheet: the next tap on the ring must keep counting, not hit a modal.
+        .overlay(alignment: .top) {
+            if let info = store.completion {
+                CompletionBanner(info: info)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(info.id)
+            }
         }
+        .animation(.snappy, value: store.completion)
         .alert(store.t("recovered.title"), isPresented: Binding(
             get: { store.recoveredElements > 0 },
             set: { if !$0 { store.recoveredElements = 0 } })) {
@@ -90,5 +97,47 @@ struct CompletionSheet: View {
             }
         }
         .padding(24)
+    }
+}
+
+struct CompletionBanner: View {
+    @Environment(AppStore.self) private var store
+    let info: CompletionInfo
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.title2)
+                .foregroundStyle(Color.zAccent)
+                .symbolEffect(.bounce, value: info.id)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.t("completion.title")).font(.headline)
+                Text(info.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button(store.t("completion.statsShort")) {
+                store.completion = nil
+                store.tab = .stats
+            }
+            .buttonStyle(.bordered)
+            .tint(Color.zPrimary)
+            Button {
+                store.completion = nil
+            } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 30, height: 30)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(store.t("common.close"))
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .accessibilityElement(children: .contain)
+        .task(id: info.id) {
+            try? await Task.sleep(for: .seconds(5))
+            if store.completion?.id == info.id { store.completion = nil }
+        }
     }
 }

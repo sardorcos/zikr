@@ -40,7 +40,7 @@ COMMON = {
     "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
     "GCC_C_LANGUAGE_STANDARD": "gnu17",
     "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
-    "MARKETING_VERSION": "1.0.0",
+    "MARKETING_VERSION": "1.1.0",
     "SDKROOT": "iphoneos",
     "SWIFT_VERSION": "5.0",
     "ZIKR_BUNDLE_ID": "com.example.zikr",

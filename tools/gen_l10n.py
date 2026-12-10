@@ -18,7 +18,7 @@ SOURCE = ROOT / "tools" / "strings.json"
 
 PROTECTED = [
     r"%\d\$@", r"%@", r"\$\{applicationName\}", "ZIKR", "iPhone", "iPad", "iCloud", "App Store",
-    "Apple Watch", "Dynamic Island", "Live Activity", "OLED", "Face ID", "Siri",
+    "Apple Watch", "App Group", "Apple Health", "Dynamic Island", "Live Activity", "OLED", "Face ID", "Siri",
 ]
 
 SINGLE = {
@@ -84,13 +84,13 @@ def strings_escape(s: str) -> str:
 
 
 APP_SHORTCUT_PHRASES = {
-    "Add one in ${applicationName}": {"ru": "Плюс один в ${applicationName}", "uz": "${applicationName} da bitta qo‘shish"},
-    "Count in ${applicationName}": {"ru": "Считать в ${applicationName}", "uz": "${applicationName} da hisoblash"},
+    "Add one in ${applicationName}": {"ru": "Плюс один в ${applicationName}", "uz": "${applicationName}da bitta qo‘shish"},
+    "Count in ${applicationName}": {"ru": "Считать в ${applicationName}", "uz": "${applicationName}da hisoblash"},
     "${applicationName} plus one": {"ru": "${applicationName} плюс один", "uz": "${applicationName} plyus bir"},
-    "Undo in ${applicationName}": {"ru": "Отменить в ${applicationName}", "uz": "${applicationName} da bekor qilish"},
-    "Undo last tap in ${applicationName}": {"ru": "Отменить последнее нажатие в ${applicationName}", "uz": "${applicationName} da oxirgi bosishni bekor qilish"},
-    "What is my count in ${applicationName}": {"ru": "Какой у меня счёт в ${applicationName}", "uz": "${applicationName} da hisobim qancha"},
-    "Current count in ${applicationName}": {"ru": "Текущий счёт в ${applicationName}", "uz": "${applicationName} da joriy hisob"},
+    "Undo in ${applicationName}": {"ru": "Отменить в ${applicationName}", "uz": "${applicationName}da bekor qilish"},
+    "Undo last tap in ${applicationName}": {"ru": "Отменить последнее нажатие в ${applicationName}", "uz": "${applicationName}da oxirgi bosishni bekor qilish"},
+    "What is my count in ${applicationName}": {"ru": "Какой у меня счёт в ${applicationName}", "uz": "${applicationName}da hisobim qancha"},
+    "Current count in ${applicationName}": {"ru": "Текущий счёт в ${applicationName}", "uz": "${applicationName}da joriy hisob"},
 }
 
 SYSTEM_PREFIXES = ("intent.", "shortcut.", "control.", "widget.", "entity.")

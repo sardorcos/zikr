@@ -17,6 +17,17 @@ struct StatsView: View {
                     tiles(daily: daily, overall: overall)
                     HeatmapCard(daily: daily)
                     chart(daily: daily)
+                    RecordsCard(daily: daily, sessions: scope.map { Insights.extras(store.data, $0).sessions } ?? Insights.allSessions(store.data))
+                    MonthCalendarCard(scope: scope)
+                    SessionsCard(sessions: scope.map { Insights.extras(store.data, $0).sessions } ?? Insights.allSessions(store.data))
+                    Button {
+                        store.summaryPeriod = .year
+                    } label: {
+                        Label(store.t("summary.yearButton"), systemImage: "sparkles")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.zPrimary)
                     if let scope, scope.kind == .counter, let counter = store.data.counter(scope.id), !counter.journal.isEmpty {
                         journal(counter)
                     }
@@ -28,6 +39,9 @@ struct StatsView: View {
             }
             .background(Color.zBackground.ignoresSafeArea())
             .navigationTitle(store.t("tab.stats"))
+            .sheet(item: Binding(get: { store.summaryPeriod }, set: { store.summaryPeriod = $0 })) { period in
+                SummarySheet(period: period)
+            }
         }
     }
 
@@ -165,7 +179,8 @@ struct HeatmapCard: View {
         let todayWeekday = calendar.component(.weekday, from: today)
         let firstWeekday = L10n.orderedWeekdays(store.language).first ?? 2
         let rowOfToday = (todayWeekday - firstWeekday + 7) % 7
-        let maxValue = max(1, daily.values.max() ?? 1)
+        // Normalize to the visible 26 weeks, so one record day long ago doesn't wash everything out.
+        let maxValue = max(1, (0..<(weeks * 7)).map { daily[DayKey.key(DayKey.shifted(today, days: -$0))] ?? 0 }.max() ?? 1)
         let activeInRange = (0..<(weeks * 7)).filter { daily[DayKey.key(DayKey.shifted(today, days: -$0))] != nil }.count
 
         Card {

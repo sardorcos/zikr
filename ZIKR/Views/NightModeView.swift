@@ -8,6 +8,10 @@ struct NightModeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showHint = true
     @State private var showCompleted = false
+    @State private var lastTap = Date()
+    @State private var sleeping = false
+    /// Small periodic shift of the digits so a static image never burns into an OLED screen.
+    @State private var shift: CGSize = .zero
 
     var body: some View {
         let settings = store.data.settings
@@ -32,8 +36,9 @@ struct NightModeView: View {
                             .font(.title3)
                     }
                 }
-                .foregroundStyle(Color.white.opacity(opacity))
+                .foregroundStyle(Color.white.opacity(sleeping ? opacity * 0.4 : opacity))
                 .padding(.horizontal, 24)
+                .offset(shift)
                 .animation(.snappy(duration: 0.15), value: status.value)
                 .accessibilityHidden(true)
             }
@@ -83,7 +88,28 @@ struct NightModeView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { store.tap() }
+        .onTapGesture {
+            store.tap()
+            lastTap = Date()
+            if sleeping {
+                sleeping = false
+                if store.data.settings.keepScreenOn { UIApplication.shared.isIdleTimerDisabled = true }
+            }
+        }
+        .task {
+            // Once a minute: move the digits a little and, after the idle timeout, let the screen sleep.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                withAnimation(.easeInOut(duration: 2)) {
+                    shift = CGSize(width: .random(in: -8...8), height: .random(in: -12...12))
+                }
+                let timeout = store.data.settings.nightTimeoutMinutes
+                if timeout > 0, !sleeping, Date().timeIntervalSince(lastTap) > Double(timeout * 60) {
+                    sleeping = true
+                    UIApplication.shared.isIdleTimerDisabled = false
+                }
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 40).onEnded { value in
                 if value.translation.height > 120 { dismiss() }

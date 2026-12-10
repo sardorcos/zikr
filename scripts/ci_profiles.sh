@@ -8,24 +8,30 @@
 set -uo pipefail
 OUT="${1:-build}"; mkdir -p "$OUT"
 APP="$ZIKR_BUNDLE_ID"; WIDGETS="$ZIKR_BUNDLE_ID.widgets"; WATCH="$ZIKR_BUNDLE_ID.watchkitapp"; GROUP="group.$ZIKR_BUNDLE_ID"
+CONTAINER="iCloud.$ZIKR_BUNDLE_ID"
 LOG="$OUT/profiles.log"; : > "$LOG"
 # Xcode 16+ keeps profiles in UserData; older tools use MobileDevice.
 PROFILE_DIRS=("$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles")
 clean() { sed 's/\x1b\[[0-9;]*m//g'; }
 
-# Prints OK when an installed App Store profile for $1 contains the App Group, otherwise MISSING.
+# Prints OK when an installed App Store profile for $1 has every entitlement the target needs:
+# the App Group (app and widgets) and, for the app, HealthKit and the iCloud container.
 profile_status() {
   local status="MISSING" f
   for f in "${PROFILE_DIRS[0]}"/*.mobileprovision "${PROFILE_DIRS[1]}"/*.mobileprovision; do
     [[ -e "$f" ]] || continue
     security cms -D -i "$f" > "$OUT/profile.plist" 2>/dev/null || continue
-    if python3 - "$OUT/profile.plist" "$1" "$GROUP" <<'PY'
+    if python3 - "$OUT/profile.plist" "$1" "$GROUP" "$([[ "$1" == "$APP" ]] && echo "$CONTAINER")" <<'PY'
 import plistlib, sys
 p = plistlib.load(open(sys.argv[1], "rb"))
 ent = p.get("Entitlements", {})
 bundle = ent.get("application-identifier", "").split(".", 1)[-1]
-groups = ent.get("com.apple.security.application-groups", [])
-sys.exit(0 if bundle == sys.argv[2] and sys.argv[3] in groups else 1)
+ok = bundle == sys.argv[2] and sys.argv[3] in ent.get("com.apple.security.application-groups", [])
+container = sys.argv[4] if len(sys.argv) > 4 else ""
+if ok and container:
+    ok = ent.get("com.apple.developer.healthkit") is True \
+        and container in ent.get("com.apple.developer.icloud-container-identifiers", [])
+sys.exit(0 if ok else 1)
 PY
     then status="OK"; fi
   done
@@ -78,6 +84,11 @@ for id in "$APP" "$WIDGETS"; do
   if [[ -n "$rid" ]]; then
     app-store-connect bundle-ids enable-capabilities "$rid" --capability "App Groups" >>"$LOG" 2>&1 \
       && echo "  App Groups capability enabled" | tee -a "$LOG"
+    if [[ "$id" == "$APP" ]]; then
+      # 1.1: Health (Mindful Minutes) and iCloud (sync, shared goals).
+      app-store-connect bundle-ids enable-capabilities "$rid" --capability "HealthKit" "iCloud" >>"$LOG" 2>&1 \
+        && echo "  HealthKit and iCloud capabilities enabled" | tee -a "$LOG"
+    fi
   fi
   fetch_profile "$id" || { echo "Could not get a profile for $id:"; clean < "$LOG" | tail -n 15; exit 1; }
   if [[ "$(profile_status "$id")" != "OK" && -n "$rid" ]]; then
@@ -91,7 +102,7 @@ for id in "$APP" "$WIDGETS"; do
     for other in "$APP" "$WIDGETS"; do [[ "$other" == "$id" ]] || fetch_profile "$other" || true; done
   fi
   st=$(profile_status "$id")
-  echo "  App Store profile for $id: App Group $GROUP $st" | tee -a "$LOG"
+  echo "  App Store profile for $id: required entitlements $st" | tee -a "$LOG"
   [[ "$st" == "OK" ]] || need_portal=1
 done
 
@@ -115,6 +126,8 @@ One-time step needed in the Apple Developer portal (Apple's API cannot do it):
      Identifier: $GROUP
   2. Identifiers > App IDs > $APP > App Groups > Configure > tick $GROUP > Save.
   3. The same for $WIDGETS.
+  4. Identifiers > iCloud Containers > + > Identifier: $CONTAINER
+  5. Identifiers > App IDs > $APP > iCloud > Configure > tick $CONTAINER > Save.
   Then rerun the build: stale profiles are recreated automatically.
 MSG
   exit 2

@@ -72,11 +72,24 @@ struct AppSettings: Codable, Equatable, Sendable {
     var keepScreenOn: Bool = true
     var nightShowDigits: Bool = true
     var nightDigitsOpacity: Double = 0.35
+    /// Big tap area at the bottom of the screen, within thumb reach.
+    var oneHandMode: Bool = false
+    /// Night mode lets the screen sleep after this many idle minutes (0 = never).
+    var nightTimeoutMinutes: Int = 30
+    /// Weekly and monthly summary notifications.
+    var summaries: Bool = true
+    /// Write stopwatch time to Apple Health as Mindful Minutes.
+    var healthMindful: Bool = false
+    /// Sync through the person's private iCloud database.
+    var iCloudSync: Bool = false
+    /// Do not send a reminder when the day's goal is already met.
+    var smartReminders: Bool = true
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case language, appearance, haptics, keepScreenOn, nightShowDigits, nightDigitsOpacity
+        case oneHandMode, nightTimeoutMinutes, summaries, healthMindful, iCloudSync, smartReminders
     }
 }
 
@@ -90,6 +103,12 @@ extension AppSettings {
         keepScreenOn = c.value(.keepScreenOn, default: true)
         nightShowDigits = c.value(.nightShowDigits, default: true)
         nightDigitsOpacity = min(1, max(0.1, c.value(.nightDigitsOpacity, default: 0.35)))
+        oneHandMode = c.value(.oneHandMode, default: false)
+        nightTimeoutMinutes = min(240, max(0, c.value(.nightTimeoutMinutes, default: 30)))
+        summaries = c.value(.summaries, default: true)
+        healthMindful = c.value(.healthMindful, default: false)
+        iCloudSync = c.value(.iCloudSync, default: false)
+        smartReminders = c.value(.smartReminders, default: true)
     }
 }
 
@@ -160,10 +179,11 @@ struct Counter: Codable, Identifiable, Equatable, Sendable {
     /// The most recent taps that can still be undone (cleared by a manual correction).
     var undoLog: [TapRecord] = []
     var journal: [JournalEntry] = []
+    var extras = ItemExtras()
 
     enum CodingKeys: String, CodingKey {
         case id, title, value, goal, interval, dailyGoal, note, pinned, archived
-        case createdAt, updatedAt, daily, seconds, undoLog, journal
+        case createdAt, updatedAt, daily, seconds, undoLog, journal, extras
     }
 }
 
@@ -185,6 +205,73 @@ extension Counter {
         seconds = c.value(.seconds, default: [:])
         undoLog = c.lossyArray(.undoLog)
         journal = c.lossyArray(.journal)
+        extras = c.value(.extras, default: ItemExtras())
+    }
+}
+
+// MARK: - Shared item extras (1.1)
+
+/// A burst of counting: taps less than `TapSession.gap` apart belong to one session.
+struct TapSession: Codable, Equatable, Sendable {
+    static let gap: TimeInterval = 5 * 60
+    var start: Date
+    var end: Date
+    var taps: Int
+
+    var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
+    /// Taps per minute (nil for very short sessions).
+    var pace: Double? { duration >= 20 ? Double(taps) / (duration / 60) : nil }
+}
+
+/// Look, plan and longer goals shared by counters and programs.
+struct ItemExtras: Codable, Equatable, Sendable {
+    /// Index into `ItemPalette.colors`.
+    var color: Int = 0
+    /// SF Symbol name from `ItemPalette.symbols`.
+    var symbol: String = "circle.circle"
+    /// Planned weekdays (1 = Sunday … 7). Empty = no plan.
+    var planDays: [Int] = []
+    /// Counter: taps. Program: completed runs.
+    var weeklyGoal: Int? = nil
+    var monthlyGoal: Int? = nil
+    /// Most recent sessions, oldest first.
+    var sessions: [TapSession] = []
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey { case color, symbol, planDays, weeklyGoal, monthlyGoal, sessions }
+}
+
+extension ItemExtras {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        color = max(0, c.value(.color, default: 0))
+        symbol = c.value(.symbol, default: "circle.circle")
+        planDays = c.value(.planDays, default: []).filter { (1...7).contains($0) }
+        weeklyGoal = c.optional(.weeklyGoal)
+        monthlyGoal = c.optional(.monthlyGoal)
+        sessions = c.lossyArray(.sessions)
+    }
+
+    static let maxSessions = 300
+
+    /// Extends the current session or starts a new one.
+    mutating func recordTap(at now: Date) {
+        if var last = sessions.last, now.timeIntervalSince(last.end) < TapSession.gap, now >= last.start {
+            last.end = max(last.end, now)
+            last.taps += 1
+            sessions[sessions.count - 1] = last
+        } else {
+            sessions.append(TapSession(start: now, end: now, taps: 1))
+            if sessions.count > Self.maxSessions { sessions.removeFirst(sessions.count - Self.maxSessions) }
+        }
+    }
+
+    mutating func recordUndo() {
+        guard var last = sessions.last else { return }
+        last.taps -= 1
+        if last.taps <= 0 { sessions.removeLast() } else { sessions[sessions.count - 1] = last }
     }
 }
 
@@ -275,13 +362,14 @@ struct Program: Codable, Identifiable, Equatable, Sendable {
     var seconds: [String: Int] = [:]
     var session: ProgramSession? = nil
     var lastCompleted: CompletedRun? = nil
+    var extras = ItemExtras()
 
     var totalTarget: Int { steps.reduce(0) { $0 + $1.target } }
     var totalCompletions: Int { completions.values.reduce(0, +) }
 
     enum CodingKeys: String, CodingKey {
         case id, title, steps, note, pinned, archived, createdAt, updatedAt
-        case daily, completions, seconds, session, lastCompleted
+        case daily, completions, seconds, session, lastCompleted, extras
     }
 }
 
@@ -300,6 +388,9 @@ extension Program {
         seconds = c.value(.seconds, default: [:])
         session = c.optional(.session)
         lastCompleted = c.optional(.lastCompleted)
+        var ex: ItemExtras = c.value(.extras, default: ItemExtras())
+        if !c.contains(.extras) { ex.symbol = "list.number" }
+        extras = ex
     }
 }
 
@@ -342,11 +433,13 @@ struct ZikrData: Codable, Equatable, Sendable {
     var reminders: [Reminder] = []
     var active: ItemRef? = nil
     var onboardingDone: Bool = false
+    /// Permanently deleted items (`ItemRef.storageString` → when), so iCloud sync does not bring them back.
+    var deleted: [String: Date] = [:]
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, settings, counters, programs, reminders, active, onboardingDone
+        case schemaVersion, settings, counters, programs, reminders, active, onboardingDone, deleted
     }
 
     var activeCounters: [Counter] { counters.filter { !$0.archived } }
@@ -381,6 +474,7 @@ extension ZikrData {
         reminders = c.lossyArray(.reminders)
         active = c.optional(.active)
         onboardingDone = c.value(.onboardingDone, default: false)
+        deleted = c.value(.deleted, default: [:])
     }
 }
 

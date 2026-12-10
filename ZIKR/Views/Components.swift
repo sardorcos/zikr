@@ -43,7 +43,11 @@ extension AppStore {
     }
 
     func icon(for ref: ItemRef) -> String {
-        ref.kind == .program ? "list.number" : "circle.circle"
+        Insights.extras(data, ref).symbol
+    }
+
+    func tint(for ref: ItemRef) -> Color {
+        ItemPalette.color(Insights.extras(data, ref).color)
     }
 }
 

@@ -62,7 +62,7 @@
   "action.correct": {
     "ru": "Исправить число",
     "uz": "Sonni tuzatish",
-    "en": "Correct value"
+    "en": "Adjust total"
   },
   "action.create": {
     "ru": "Создать",
@@ -85,7 +85,7 @@
     "en": "Lock Screen"
   },
   "action.lockScreenOn": {
-    "ru": "На экране блок.",
+    "ru": "На блокировке",
     "uz": "Qulf ekranida",
     "en": "On Lock Screen"
   },
@@ -111,7 +111,7 @@
   },
   "action.pin": {
     "ru": "Закрепить",
-    "uz": "Qadash",
+    "uz": "Mahkamlash",
     "en": "Pin"
   },
   "action.unpin": {
@@ -161,7 +161,7 @@
   },
   "home.dailyGoal": {
     "ru": "Сегодня %1$@ из %2$@",
-    "uz": "Bugun %2$@ dan %1$@",
+    "uz": "Bugun: %1$@ / %2$@",
     "en": "Today %1$@ of %2$@"
   },
   "home.totalGoal": {
@@ -196,7 +196,7 @@
   },
   "face.outOf": {
     "ru": "из %@",
-    "uz": "%@ dan",
+    "uz": "/ %@",
     "en": "of %@"
   },
   "face.a11yValueOf": {
@@ -245,7 +245,7 @@
     "en": "Stopwatch"
   },
   "timer.hint": {
-    "ru": "Встаёт на паузу, когда вы выходите из приложения",
+    "ru": "Ставится на паузу, когда вы выходите из приложения",
     "uz": "Ilovadan chiqqaningizda to‘xtaydi",
     "en": "Pauses when you leave the app"
   },
@@ -276,7 +276,7 @@
   },
   "items.countersFooter": {
     "ru": "Активных: %1$@ из %2$@",
-    "uz": "Faol: %2$@ dan %1$@",
+    "uz": "Faol: %1$@ / %2$@",
     "en": "Active: %1$@ of %2$@"
   },
   "items.programs": {
@@ -380,9 +380,9 @@
     "en": "Daily goal"
   },
   "editor.optional": {
-    "ru": "Нет",
-    "uz": "Yo‘q",
-    "en": "None"
+    "ru": "Не задано",
+    "uz": "Belgilanmagan",
+    "en": "Not set"
   },
   "editor.interval": {
     "ru": "Сигнал каждые",
@@ -500,7 +500,7 @@
     "en": "Allow notifications for ZIKR in Settings to get reminders."
   },
   "reminder.body": {
-    "ru": "Время продолжить",
+    "ru": "Пора продолжить",
     "uz": "Davom ettirish vaqti",
     "en": "Time to continue"
   },
@@ -551,7 +551,7 @@
   },
   "stats.streak": {
     "ru": "Серия",
-    "uz": "Ketma-ketlik",
+    "uz": "Uzluksiz kunlar",
     "en": "Streak"
   },
   "stats.streakNote": {
@@ -730,9 +730,9 @@
     "en": "Data"
   },
   "settings.dataFooter": {
-    "ru": "Все данные хранятся только на этом iPhone и попадают в его резервную копию iCloud. Приложение ничего не отправляет в интернет.",
-    "uz": "Barcha ma’lumotlar faqat shu iPhone’da saqlanadi va uning iCloud zaxira nusxasiga tushadi. Ilova internetga hech narsa yubormaydi.",
-    "en": "All data stays on this iPhone and is included in its iCloud backup. The app sends nothing to the internet."
+    "ru": "Данные хранятся на iPhone и в его резервной копии. С синхронизацией копия есть и в вашем личном iCloud — доступ к ней есть только у вас.",
+    "uz": "Ma’lumotlar iPhone’da va uning zaxira nusxasida saqlanadi. Sinxronlash yoqilsa, nusxa shaxsiy iCloud’ingizda ham bo‘ladi — unga faqat sizda kirish bor.",
+    "en": "Data is stored on this iPhone and in its backup. With sync on, a copy is also kept in your private iCloud — only you can access it."
   },
   "settings.about": {
     "ru": "О приложении",
@@ -1036,7 +1036,7 @@
   },
   "starter.goalDetail": {
     "ru": "Счётчик с прогрессом до 100",
-    "uz": "100 gacha jarayonli hisoblagich",
+    "uz": "100 gacha maqsadli hisoblagich",
     "en": "A counter with progress to 100"
   },
   "starter.goalTitle": {
@@ -1270,8 +1270,528 @@
     "en": "Choose which counter the widget shows. Leave empty to follow the current one."
   },
   "settings.appGroupMissing": {
-    "ru": "Виджеты не видят данные: в подписи приложения не настроена App Group. Пересоберите приложение с автоматической подписью.",
-    "uz": "Vidjetlar ma’lumotlarni ko‘rmaydi: ilova imzosida App Group sozlanmagan. Ilovani avtomatik imzo bilan qayta yig‘ing.",
-    "en": "Widgets cannot see your data: the App Group is not set up in the app's signing. Rebuild with automatic signing."
+    "ru": "Виджеты пока не видят данные. Переустановите приложение; если не поможет — напишите в поддержку.",
+    "uz": "Vidjetlar hozircha ma’lumotlarni ko‘rmayapti. Ilovani qayta o‘rnating; yordam bermasa — qo‘llab-quvvatlashga yozing.",
+    "en": "Widgets can’t see your data yet. Reinstall the app; if that doesn’t help, contact support."
+  },
+  "recovery.lockedTitle": {
+    "ru": "Данные пока недоступны",
+    "uz": "Ma’lumotlar hozircha ochiq emas",
+    "en": "Your data isn’t available yet"
+  },
+  "recovery.lockedMessage": {
+    "ru": "iPhone ещё не разблокировали после перезагрузки, поэтому файл данных защищён. Разблокируйте iPhone — данные загрузятся сами, ничего не потеряно.",
+    "uz": "iPhone qayta yoqilgandan keyin hali qulfdan chiqarilmagan, shuning uchun ma’lumotlar fayli himoyalangan. iPhone’ni qulfdan chiqaring — ma’lumotlar o‘zi yuklanadi, hech narsa yo‘qolmagan.",
+    "en": "This iPhone hasn’t been unlocked since it restarted, so the data file is still protected. Unlock it and your data will load by itself — nothing is lost."
+  },
+  "backup.savedFiles": {
+    "ru": "Сохранённые файлы",
+    "uz": "Saqlangan fayllar",
+    "en": "Saved files"
+  },
+  "backup.savedFilesFooter": {
+    "ru": "Копии, сделанные перед удалением и восстановлением, и файлы, которые не удалось прочитать. Нажмите, чтобы вернуть данные из файла; смахните, чтобы отправить его.",
+    "uz": "O‘chirish va tiklashdan oldin olingan nusxalar hamda o‘qib bo‘lmagan fayllar. Ma’lumotlarni fayldan qaytarish uchun bosing; yuborish uchun suring.",
+    "en": "Copies made before deleting and restoring, and files that couldn’t be read. Tap to bring the data back from a file; swipe to share it."
+  },
+  "backup.saved.before-delete": {
+    "ru": "Перед удалением",
+    "uz": "O‘chirishdan oldin",
+    "en": "Before deleting"
+  },
+  "backup.saved.before-restore": {
+    "ru": "Перед восстановлением",
+    "uz": "Tiklashdan oldin",
+    "en": "Before restoring"
+  },
+  "backup.saved.pre-migration": {
+    "ru": "Перед обновлением формата",
+    "uz": "Format yangilanishidan oldin",
+    "en": "Before a format update"
+  },
+  "backup.saved.recovered": {
+    "ru": "Исходный файл с повреждёнными записями",
+    "uz": "Buzilgan yozuvli asl fayl",
+    "en": "Original file with damaged entries"
+  },
+  "backup.saved.corrupt": {
+    "ru": "Нечитаемый файл",
+    "uz": "O‘qib bo‘lmaydigan fayl",
+    "en": "Unreadable file"
+  },
+  "milestone.round": {
+    "ru": "Круг завершён",
+    "uz": "Davra yakunlandi",
+    "en": "Round complete"
+  },
+  "milestone.dailyGoal": {
+    "ru": "Цель на день выполнена",
+    "uz": "Kunlik maqsad bajarildi",
+    "en": "Daily goal reached"
+  },
+  "milestone.goal": {
+    "ru": "Общая цель достигнута",
+    "uz": "Umumiy maqsadga erishildi",
+    "en": "Goal reached"
+  },
+  "milestone.programDone": {
+    "ru": "Программа завершена",
+    "uz": "Dastur yakunlandi",
+    "en": "Program completed"
+  },
+  "milestone.stepDone": {
+    "ru": "Шаг завершён. Дальше: %@",
+    "uz": "Qadam yakunlandi. Keyingisi: %@",
+    "en": "Step complete. Next: %@"
+  },
+  "action.copyTitle": {
+    "ru": "%@ (копия)",
+    "uz": "%@ (nusxa)",
+    "en": "%@ (copy)"
+  },
+  "action.duplicate": {
+    "ru": "Дублировать",
+    "uz": "Nusxalash",
+    "en": "Duplicate"
+  },
+  "common.close": {
+    "ru": "Закрыть",
+    "uz": "Yopish",
+    "en": "Close"
+  },
+  "common.done": {
+    "ru": "Готово",
+    "uz": "Tayyor",
+    "en": "Done"
+  },
+  "completion.statsShort": {
+    "ru": "Итоги",
+    "uz": "Natija",
+    "en": "Stats"
+  },
+  "editor.colorA11y": {
+    "ru": "Цвет %@",
+    "uz": "%@-rang",
+    "en": "Color %@"
+  },
+  "editor.look": {
+    "ru": "Цвет и значок",
+    "uz": "Rang va belgi",
+    "en": "Color and icon"
+  },
+  "editor.plan": {
+    "ru": "План по дням",
+    "uz": "Kunlar bo‘yicha reja",
+    "en": "Plan by day"
+  },
+  "editor.planFooterCounter": {
+    "ru": "В выбранные дни счётчик отмечается выполненным, когда достигнута цель на день (или когда был хотя бы один счёт, если цели нет).",
+    "uz": "Tanlangan kunlarda kunlik maqsadga erishilganda (maqsad bo‘lmasa, kamida bitta hisob bo‘lganda) hisoblagich bajarilgan deb belgilanadi.",
+    "en": "On the chosen days the counter is marked done when the daily goal is reached (or after any counting if there is no daily goal)."
+  },
+  "editor.planFooterProgram": {
+    "ru": "В выбранные дни программа отмечается выполненной, когда её пройдут хотя бы раз.",
+    "uz": "Tanlangan kunlarda dastur kamida bir marta yakunlanganda bajarilgan deb belgilanadi.",
+    "en": "On the chosen days the program is marked done once it has been completed."
+  },
+  "editor.weeklyGoal": {
+    "ru": "Цель на неделю",
+    "uz": "Haftalik maqsad",
+    "en": "Weekly goal"
+  },
+  "editor.monthlyGoal": {
+    "ru": "Цель на месяц",
+    "uz": "Oylik maqsad",
+    "en": "Monthly goal"
+  },
+  "editor.longGoalsFooterCounter": {
+    "ru": "Считаются нажатия с понедельника и с первого числа.",
+    "uz": "Dushanbadan va oyning birinchi kunidan boshlab bosishlar hisoblanadi.",
+    "en": "Taps are counted from Monday and from the 1st of the month."
+  },
+  "editor.longGoalsFooterProgram": {
+    "ru": "Считаются пройденные программы с понедельника и с первого числа.",
+    "uz": "Dushanbadan va oyning birinchi kunidan boshlab yakunlangan dasturlar hisoblanadi.",
+    "en": "Completed runs are counted from Monday and from the 1st of the month."
+  },
+  "reminders.snooze": {
+    "ru": "Через 30 минут",
+    "uz": "30 daqiqadan keyin",
+    "en": "In 30 minutes"
+  },
+  "settings.health": {
+    "ru": "Время в «Здоровье»",
+    "uz": "Vaqt «Salomatlik»ga",
+    "en": "Time to Health"
+  },
+  "settings.minutes": {
+    "ru": "%@ мин",
+    "uz": "%@ daq",
+    "en": "%@ min"
+  },
+  "settings.motivation": {
+    "ru": "Мотивация",
+    "uz": "Motivatsiya",
+    "en": "Motivation"
+  },
+  "settings.motivationFooter": {
+    "ru": "Сводки приходят по понедельникам и первого числа. Время секундомера записывается в «Здоровье» как «Осознанность» — данные остаются на устройстве.",
+    "uz": "Xulosalar dushanba kunlari va oyning birinchi kuni keladi. Sekundomer vaqti «Salomatlik»ga «Ongli daqiqalar» sifatida yoziladi — ma’lumotlar qurilmada qoladi.",
+    "en": "Summaries arrive on Mondays and on the 1st. Stopwatch time is saved to Health as Mindful Minutes — the data stays on your device."
+  },
+  "settings.nightTimeout": {
+    "ru": "Ночной режим гаснет через",
+    "uz": "Tungi rejim o‘chadi",
+    "en": "Night mode sleeps after"
+  },
+  "settings.nightTimeoutNever": {
+    "ru": "Никогда",
+    "uz": "Hech qachon",
+    "en": "Never"
+  },
+  "settings.oneHand": {
+    "ru": "Режим одной руки",
+    "uz": "Bir qo‘l rejimi",
+    "en": "One-hand mode"
+  },
+  "settings.smartReminders": {
+    "ru": "Не напоминать, если цель дня выполнена",
+    "uz": "Kunlik maqsad bajarilgan bo‘lsa, eslatmaslik",
+    "en": "Skip reminders when today’s goal is met"
+  },
+  "settings.summaries": {
+    "ru": "Итоги недели и месяца",
+    "uz": "Hafta va oy xulosalari",
+    "en": "Weekly and monthly summaries"
+  },
+  "health.deniedTitle": {
+    "ru": "Нет доступа к «Здоровью»",
+    "uz": "«Salomatlik»ga ruxsat yo‘q",
+    "en": "No access to Health"
+  },
+  "health.deniedMessage": {
+    "ru": "Разрешите ZIKR записывать «Осознанность»: Настройки → Здоровье → Доступ к данным → ZIKR.",
+    "uz": "ZIKR’ga «Ongli daqiqalar»ni yozishga ruxsat bering: Sozlamalar → Salomatlik → Ma’lumotlarga kirish → ZIKR.",
+    "en": "Allow ZIKR to write Mindful Minutes in Settings → Health → Data Access & Devices → ZIKR."
+  },
+  "plan.today": {
+    "ru": "В плане на сегодня",
+    "uz": "Bugungi rejada",
+    "en": "Planned for today"
+  },
+  "plan.doneToday": {
+    "ru": "План на сегодня выполнен",
+    "uz": "Bugungi reja bajarildi",
+    "en": "Done for today"
+  },
+  "plan.none": {
+    "ru": "Без плана",
+    "uz": "Rejasiz",
+    "en": "No plan"
+  },
+  "goal.week": {
+    "ru": "Неделя: %1$@ из %2$@",
+    "uz": "Hafta: %1$@ / %2$@",
+    "en": "Week: %1$@ of %2$@"
+  },
+  "goal.month": {
+    "ru": "Месяц: %1$@ из %2$@",
+    "uz": "Oy: %1$@ / %2$@",
+    "en": "Month: %1$@ of %2$@"
+  },
+  "records.title": {
+    "ru": "Личные рекорды",
+    "uz": "Shaxsiy rekordlar",
+    "en": "Personal records"
+  },
+  "records.empty": {
+    "ru": "Рекорды появятся, когда начнёте считать.",
+    "uz": "Hisoblashni boshlaganingizda rekordlar paydo bo‘ladi.",
+    "en": "Records appear once you start counting."
+  },
+  "records.bestDay": {
+    "ru": "Лучший день",
+    "uz": "Eng yaxshi kun",
+    "en": "Best day"
+  },
+  "records.bestDayOn": {
+    "ru": "Лучший день · %@",
+    "uz": "Eng yaxshi kun · %@",
+    "en": "Best day · %@"
+  },
+  "records.bestWeek": {
+    "ru": "Лучшая неделя",
+    "uz": "Eng yaxshi hafta",
+    "en": "Best week"
+  },
+  "records.longestStreak": {
+    "ru": "Дней подряд",
+    "uz": "Ketma-ket kunlar",
+    "en": "Days in a row"
+  },
+  "records.longestSession": {
+    "ru": "Самая длинная сессия",
+    "uz": "Eng uzun seans",
+    "en": "Longest session"
+  },
+  "records.longestSessionIn": {
+    "ru": "Самая длинная сессия · %@",
+    "uz": "Eng uzun seans · %@",
+    "en": "Longest session · %@"
+  },
+  "calendar.previous": {
+    "ru": "Предыдущий месяц",
+    "uz": "Oldingi oy",
+    "en": "Previous month"
+  },
+  "calendar.next": {
+    "ru": "Следующий месяц",
+    "uz": "Keyingi oy",
+    "en": "Next month"
+  },
+  "sessions.title": {
+    "ru": "Сессии",
+    "uz": "Seanslar",
+    "en": "Sessions"
+  },
+  "sessions.pace": {
+    "ru": "%@ в минуту",
+    "uz": "daqiqada %@",
+    "en": "%@ per minute"
+  },
+  "sessions.footer": {
+    "ru": "Сессия — это счёт без перерывов дольше 5 минут.",
+    "uz": "Seans — 5 daqiqadan uzun tanaffussiz hisob.",
+    "en": "A session is counting without a break longer than 5 minutes."
+  },
+  "summary.weekTitle": {
+    "ru": "Итоги недели",
+    "uz": "Hafta xulosasi",
+    "en": "Your week"
+  },
+  "summary.weekBody": {
+    "ru": "Посмотрите, как прошла неделя.",
+    "uz": "Hafta qanday o‘tganini ko‘ring.",
+    "en": "See how last week went."
+  },
+  "summary.monthTitle": {
+    "ru": "Итоги месяца",
+    "uz": "Oy xulosasi",
+    "en": "Your month"
+  },
+  "summary.monthBody": {
+    "ru": "Посмотрите, как прошёл месяц.",
+    "uz": "Oy qanday o‘tganini ko‘ring.",
+    "en": "See how last month went."
+  },
+  "summary.yearButton": {
+    "ru": "Год в цифрах",
+    "uz": "Yil raqamlarda",
+    "en": "Year in numbers"
+  },
+  "summary.yearTitle": {
+    "ru": "%@ в цифрах",
+    "uz": "%@ raqamlarda",
+    "en": "%@ in numbers"
+  },
+  "summary.weekOf": {
+    "ru": "Неделя %1$@ – %2$@",
+    "uz": "Hafta %1$@ – %2$@",
+    "en": "Week of %1$@ – %2$@"
+  },
+  "summary.taps": {
+    "ru": "Нажатий",
+    "uz": "Bosishlar",
+    "en": "Taps"
+  },
+  "summary.activeDays": {
+    "ru": "Дней со счётом",
+    "uz": "Hisobli kunlar",
+    "en": "Days counted"
+  },
+  "summary.completions": {
+    "ru": "Пройдено программ",
+    "uz": "Yakunlangan dasturlar",
+    "en": "Programs completed"
+  },
+  "summary.time": {
+    "ru": "Время по секундомеру",
+    "uz": "Sekundomer vaqti",
+    "en": "Stopwatch time"
+  },
+  "summary.top": {
+    "ru": "Чаще всего: %@",
+    "uz": "Eng ko‘p: %@",
+    "en": "Most counted: %@"
+  },
+  "summary.byMonth": {
+    "ru": "По месяцам",
+    "uz": "Oylar bo‘yicha",
+    "en": "By month"
+  },
+  "summary.yearStreak": {
+    "ru": "Самая длинная серия: %@",
+    "uz": "Eng uzun ketma-ketlik: %@",
+    "en": "Longest run: %@"
+  },
+  "summary.yearBest": {
+    "ru": "Лучший день: %1$@ (%2$@)",
+    "uz": "Eng yaxshi kun: %1$@ (%2$@)",
+    "en": "Best day: %1$@ (%2$@)"
+  },
+  "summary.note": {
+    "ru": "Только ваши цифры, без сравнения с другими.",
+    "uz": "Faqat sizning raqamlaringiz, boshqalar bilan solishtirmasdan.",
+    "en": "Only your own numbers — no comparison with anyone."
+  },
+  "summary.share": {
+    "ru": "Поделиться итогом",
+    "uz": "Xulosani ulashish",
+    "en": "Share summary"
+  },
+  "infoplist.NSHealthUpdateUsageDescription": {
+    "ru": "ZIKR записывает время секундомера в «Здоровье» как «Осознанность», если вы это включите.",
+    "uz": "Agar yoqsangiz, ZIKR sekundomer vaqtini «Salomatlik»ga «Ongli daqiqalar» sifatida yozadi.",
+    "en": "ZIKR records stopwatch time as Mindful Minutes in Health when you turn this on."
+  },
+  "infoplist.NSHealthShareUsageDescription": {
+    "ru": "ZIKR не читает ваши данные о здоровье. Доступ нужен только для записи «Осознанности».",
+    "uz": "ZIKR salomatlik ma’lumotlaringizni o‘qimaydi. Ruxsat faqat «Ongli daqiqalar»ni yozish uchun kerak.",
+    "en": "ZIKR does not read your health data. Access is only used to save Mindful Minutes."
+  },
+  "unit.people": {
+    "ru": "%@ участник|%@ участника|%@ участников",
+    "uz": "%@ ishtirokchi",
+    "en": "%@ participant|%@ participants"
+  },
+  "goals.title": {
+    "ru": "Общие цели",
+    "uz": "Umumiy maqsadlar",
+    "en": "Shared goals"
+  },
+  "goals.footer": {
+    "ru": "Цель, к которой считают несколько человек. Пригласите семью или друзей ссылкой — без имён и чатов, только общий итог.",
+    "uz": "Bir necha kishi birga hisoblaydigan maqsad. Oila yoki do‘stlarni havola orqali taklif qiling — ismlar va chatlarsiz, faqat umumiy natija.",
+    "en": "A goal several people count toward together. Invite family or friends with a link — no names or chats, just the shared total."
+  },
+  "goals.noAccount": {
+    "ru": "Для общих целей войдите в iCloud в Настройках iPhone.",
+    "uz": "Umumiy maqsadlar uchun iPhone Sozlamalarida iCloud’ga kiring.",
+    "en": "Sign in to iCloud in iPhone Settings to use shared goals."
+  },
+  "goals.create": {
+    "ru": "Новая общая цель",
+    "uz": "Yangi umumiy maqsad",
+    "en": "New shared goal"
+  },
+  "goals.createButton": {
+    "ru": "Создать",
+    "uz": "Yaratish",
+    "en": "Create"
+  },
+  "goals.namePlaceholder": {
+    "ru": "Например, Семейная цель",
+    "uz": "Masalan, Oilaviy maqsad",
+    "en": "For example, Family goal"
+  },
+  "goals.target": {
+    "ru": "Сколько всего",
+    "uz": "Jami qancha",
+    "en": "Total to reach"
+  },
+  "goals.createFooter": {
+    "ru": "Цель хранится в вашем iCloud. Каждый, у кого есть ссылка, сможет добавлять свой счёт.",
+    "uz": "Maqsad iCloud’ingizda saqlanadi. Havolasi bor har kim o‘z hisobini qo‘sha oladi.",
+    "en": "The goal is stored in your iCloud. Anyone with the link can add their count."
+  },
+  "goals.invite": {
+    "ru": "Пригласить по ссылке",
+    "uz": "Havola orqali taklif qilish",
+    "en": "Invite with a link"
+  },
+  "goals.inviteFooter": {
+    "ru": "Отправьте ссылку в любом мессенджере. Открыв её на iPhone, человек присоединится к цели.",
+    "uz": "Havolani istalgan messenjerda yuboring. iPhone’da ochgan kishi maqsadga qo‘shiladi.",
+    "en": "Send the link in any messenger. Opening it on an iPhone joins the goal."
+  },
+  "goals.failed": {
+    "ru": "Не удалось создать цель. Проверьте интернет и вход в iCloud.",
+    "uz": "Maqsadni yaratib bo‘lmadi. Internet va iCloud’ga kirishni tekshiring.",
+    "en": "Couldn’t create the goal. Check the internet connection and iCloud sign-in."
+  },
+  "goals.mine": {
+    "ru": "Мой вклад",
+    "uz": "Mening hissam",
+    "en": "My part"
+  },
+  "goals.participants": {
+    "ru": "Участников",
+    "uz": "Ishtirokchilar",
+    "en": "People"
+  },
+  "goals.sending": {
+    "ru": "Отправляется…",
+    "uz": "Yuborilmoqda…",
+    "en": "Sending…"
+  },
+  "goals.delete": {
+    "ru": "Удалить цель",
+    "uz": "Maqsadni o‘chirish",
+    "en": "Delete goal"
+  },
+  "goals.leave": {
+    "ru": "Выйти из цели",
+    "uz": "Maqsaddan chiqish",
+    "en": "Leave goal"
+  },
+  "goals.deleteConfirm": {
+    "ru": "Удалить цель для всех участников?",
+    "uz": "Maqsad barcha ishtirokchilar uchun o‘chirilsinmi?",
+    "en": "Delete this goal for everyone?"
+  },
+  "goals.leaveConfirm": {
+    "ru": "Выйти из общей цели?",
+    "uz": "Umumiy maqsaddan chiqilsinmi?",
+    "en": "Leave this shared goal?"
+  },
+  "goals.missing": {
+    "ru": "Цель недоступна",
+    "uz": "Maqsad mavjud emas",
+    "en": "Goal not available"
+  },
+  "cloud.sync": {
+    "ru": "Синхронизация через iCloud",
+    "uz": "iCloud orqali sinxronlash",
+    "en": "Sync with iCloud"
+  },
+  "cloud.syncNow": {
+    "ru": "Синхронизировать сейчас",
+    "uz": "Hozir sinxronlash",
+    "en": "Sync now"
+  },
+  "cloud.statusOff": {
+    "ru": "Выключено",
+    "uz": "O‘chirilgan",
+    "en": "Off"
+  },
+  "cloud.statusSyncing": {
+    "ru": "Синхронизация…",
+    "uz": "Sinxronlanmoqda…",
+    "en": "Syncing…"
+  },
+  "cloud.statusSynced": {
+    "ru": "Обновлено в %@",
+    "uz": "%@ da yangilandi",
+    "en": "Updated at %@"
+  },
+  "cloud.statusNoAccount": {
+    "ru": "Войдите в iCloud в Настройках iPhone",
+    "uz": "iPhone Sozlamalarida iCloud’ga kiring",
+    "en": "Sign in to iCloud in iPhone Settings"
+  },
+  "cloud.statusFailed": {
+    "ru": "Не получилось, повторим позже",
+    "uz": "Bo‘lmadi, keyinroq qayta urinamiz",
+    "en": "Didn’t work, will retry later"
   }
 }

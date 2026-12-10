@@ -9,8 +9,13 @@ import WatchConnectivity
 final class WatchBridge: NSObject {
     static let shared = WatchBridge()
 
-    /// Applies one tap from the watch. Returns false if it could not be applied (e.g. the item was deleted).
-    var applyTap: ((WatchTap) -> Bool)?
+    enum ApplyResult { case applied, rejected, retryLater }
+
+    /// Applies one tap from the watch. `.rejected` = can never apply (item deleted or archived),
+    /// `.retryLater` = the phone cannot save right now (data unreadable); the watch keeps the tap.
+    var applyTap: ((WatchTap) -> ApplyResult)?
+    /// True when every change made so far is written to disk.
+    var isSaved: (() -> Bool)?
     /// Supplies the snapshot contents (items, active item, language, haptics) on demand.
     var makeSnapshot: (() -> WatchSnapshot)?
 
@@ -19,12 +24,30 @@ final class WatchBridge: NSObject {
     private var pushScheduled = false
     private var lastPushed: WatchSnapshot?
     private let appliedKey = "zikr.watch.applied"
+    private let acksKey = "zikr.watch.acks"
+    /// v2 watermarks: `provisional` = applied in memory, `confirmed` = saved to disk (reported to the watch).
+    private var provisional: [String: Int] = [:]
+    private var confirmed: [String: Int] = [:]
 
     private override init() {
         super.init()
         let saved = (UserDefaults.standard.array(forKey: appliedKey) as? [String] ?? []).compactMap(UUID.init(uuidString:))
         applied = saved
         appliedSet = Set(saved)
+        confirmed = UserDefaults.standard.dictionary(forKey: acksKey) as? [String: Int] ?? [:]
+        provisional = confirmed
+    }
+
+    /// Called by the store after a commit when nothing is left unsaved: watermarks become final.
+    func confirmSaved() {
+        var changed = false
+        for (device, seq) in provisional where seq > (confirmed[device] ?? -1) {
+            confirmed[device] = seq
+            changed = true
+        }
+        guard changed else { return }
+        UserDefaults.standard.set(confirmed, forKey: acksKey)
+        scheduleSnapshot()
     }
 
     var isSupported: Bool { WCSession.isSupported() }
@@ -52,6 +75,7 @@ final class WatchBridge: NSObject {
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
               var snapshot = makeSnapshot?() else { return }
         snapshot.applied = Array(applied.suffix(WatchSync.appliedWindow))
+        snapshot.acks = confirmed
         var comparable = snapshot
         comparable.generatedAt = lastPushed?.generatedAt ?? comparable.generatedAt
         guard comparable != lastPushed, let data = snapshot.encoded() else { return }
@@ -64,12 +88,16 @@ final class WatchBridge: NSObject {
     }
 
     private func receive(_ tap: WatchTap) {
+        if let device = tap.device, let seq = tap.seq {
+            receiveV2(tap, device: device, seq: seq)
+            return
+        }
         guard !appliedSet.contains(tap.id) else {
             scheduleSnapshot()
             return
         }
-        _ = applyTap?(tap)
-        // Remember the ID even if it failed (deleted item): the watch must drop it either way.
+        guard applyTap?(tap) != .retryLater else { return }
+        // Remember the ID even if it was rejected (deleted item): the watch must drop it either way.
         applied.append(tap.id)
         appliedSet.insert(tap.id)
         if applied.count > WatchSync.appliedWindow * 2 {
@@ -79,6 +107,24 @@ final class WatchBridge: NSObject {
         }
         UserDefaults.standard.set(applied.map(\.uuidString), forKey: appliedKey)
         scheduleSnapshot()
+    }
+}
+
+extension WatchBridge {
+    /// Taps arrive in order (transferUserInfo is FIFO; a duplicate message copy is filtered by seq).
+    private func receiveV2(_ tap: WatchTap, device: String, seq: Int) {
+        let last = max(provisional[device] ?? -1, confirmed[device] ?? -1)
+        guard seq > last else {
+            scheduleSnapshot()
+            return
+        }
+        switch applyTap?(tap) ?? .retryLater {
+        case .retryLater:
+            return // not acknowledged: the watch keeps it and sends it again later
+        case .applied, .rejected:
+            provisional[device] = seq
+        }
+        if isSaved?() ?? false { confirmSaved() }
     }
 }
 
@@ -104,7 +150,12 @@ extension WatchBridge: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        // The watch asks for a fresh snapshot when it opens.
+        // A tap sent as a message (the phone was reachable): wakes the app; duplicates are filtered by seq.
+        if let tap = WatchTap.decode(message[WatchSync.messageKey] as? Data) {
+            Task { @MainActor in self.receive(tap) }
+            return
+        }
+        // Otherwise the watch asks for a fresh snapshot when it opens.
         Task { @MainActor in
             self.lastPushed = nil
             self.scheduleSnapshot()

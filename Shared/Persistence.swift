@@ -15,6 +15,9 @@ enum LoadOutcome {
     case corrupt(quarantined: URL?)
     /// Written by a newer version of the app. Nothing may be written until the app is updated.
     case newerVersion(Int)
+    /// The file exists but cannot be read right now (device locked since reboot, no permission,
+    /// coordination failure). Nothing was touched; try again later.
+    case unavailable
 }
 
 struct SnapshotInfo: Identifiable, Hashable {
@@ -63,8 +66,16 @@ final class DataFile: @unchecked Sendable {
                 outcome = .missing
                 return
             }
+            // Reading and decoding are separate: an I/O failure (e.g. the file is still protected
+            // because the iPhone was not unlocked since reboot) must never quarantine good data.
+            let raw: Data
             do {
-                let raw = try Data(contentsOf: target)
+                raw = try Data(contentsOf: target)
+            } catch {
+                outcome = .unavailable
+                return
+            }
+            do {
                 let (data, dropped) = try Self.decode(raw)
                 if let version = Migration.schemaVersion(of: raw), version < ZikrData.currentSchema {
                     // Keep the original before the first write replaces it with the new schema.
@@ -88,7 +99,7 @@ final class DataFile: @unchecked Sendable {
             }
         }
         if coordinationError != nil, case .missing = outcome, FileManager.default.fileExists(atPath: url.path) {
-            return .corrupt(quarantined: nil)
+            return .unavailable
         }
         return outcome
     }
@@ -151,6 +162,13 @@ final class DataFile: @unchecked Sendable {
         if let writeError { throw writeError }
     }
 
+    /// Keeps a copy of the current file before a destructive action (delete, restore).
+    func keepCopy(prefix: String) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.copyItem(at: url, to: timestampedURL(prefix: prefix))
+        pruneFiles(prefix: prefix, keep: 5)
+    }
+
     /// Moves the current file aside (used when starting fresh after an unreadable file).
     @discardableResult
     func quarantineCurrentFile() -> URL? {
@@ -185,9 +203,9 @@ final class DataFile: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let day = DayKey.key(now)
         let destination = snapshotsDirectory.appendingPathComponent("snapshot-\(day).json")
-        if FileManager.default.fileExists(atPath: destination.path) {
-            try? FileManager.default.removeItem(at: destination)
-        }
+        // One copy per day, taken the first time the app goes to the background that day and
+        // never overwritten, so a mistake made later in the day can still be undone.
+        if FileManager.default.fileExists(atPath: destination.path) { return }
         if let raw = try? rawContents(), !raw.isEmpty {
             try? raw.write(to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
@@ -209,7 +227,7 @@ final class DataFile: @unchecked Sendable {
 
     func quarantinedFiles() -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { name in ["corrupt-", "recovered-", "pre-migration-"].contains { name.lastPathComponent.hasPrefix($0) } }
+        return files.filter { name in ["corrupt-", "recovered-", "pre-migration-", "before-restore-", "before-delete-"].contains { name.lastPathComponent.hasPrefix($0) } }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 

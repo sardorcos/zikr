@@ -82,32 +82,118 @@ struct HomeView: View {
 
     @ViewBuilder
     private func content(ref: ItemRef, status: ItemStatus) -> some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                if ref.kind == .program, let program = store.data.program(ref.id) {
-                    programHeader(program)
-                }
-                CounterFace(status: status,
-                            cyclePosition: cycle(ref: ref, status: status).position,
-                            cycleLength: cycle(ref: ref, status: status).length,
-                            onTap: store.tap,
-                            onUndo: store.undo)
-                    .padding(.horizontal, 8)
-                progressInfo(ref: ref, status: status)
-                actionRow(ref: ref)
-                StopwatchCard(ref: ref)
-                if let note = note(ref), !note.isEmpty {
-                    Card {
-                        Text(note)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
+        let oneHand = store.data.settings.oneHandMode
+        // The ring is never inside the scroll view: a tiny drag while tapping blind must not be
+        // taken for a scroll and swallow the tap.
+        return VStack(spacing: 0) {
+            if !oneHand { faceBlock(ref: ref, status: status).padding(.top, 8) }
+            ScrollView {
+                VStack(spacing: 18) {
+                    progressInfo(ref: ref, status: status)
+                    longGoals(ref: ref)
+                    actionRow(ref: ref)
+                    StopwatchCard(ref: ref)
+                    if let note = note(ref), !note.isEmpty {
+                        Card {
+                            Text(note)
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            if oneHand { oneHandPad(ref: ref, status: status) }
         }
-        .scrollIndicators(.hidden)
+    }
+
+    private func faceBlock(ref: ItemRef, status: ItemStatus) -> some View {
+        VStack(spacing: 12) {
+            if ref.kind == .program, let program = store.data.program(ref.id) {
+                programHeader(program)
+            }
+            CounterFace(status: status,
+                        cyclePosition: cycle(ref: ref, status: status).position,
+                        cycleLength: cycle(ref: ref, status: status).length,
+                        onTap: store.tap,
+                        onUndo: store.undo)
+                .padding(.horizontal, 8)
+        }
+        .padding(.horizontal, 20)
+        .contentShape(Rectangle())
+        .simultaneousGesture(switchGesture)
+    }
+
+    /// Swipe left / right on the ring to move to the next / previous counter.
+    private var switchGesture: some Gesture {
+        DragGesture(minimumDistance: 40)
+            .onEnded { value in
+                let dx = value.translation.width, dy = value.translation.height
+                guard abs(dx) > 80, abs(dx) > abs(dy) * 2 else { return }
+                withAnimation(.snappy) { store.selectAdjacent(dx < 0 ? 1 : -1) }
+            }
+    }
+
+    /// One-hand mode: the whole lower part of the screen is the counting button.
+    private func oneHandPad(ref: ItemRef, status: ItemStatus) -> some View {
+        Button(action: store.tap) {
+            VStack(spacing: 6) {
+                if let step = status.stepTitle {
+                    Text(step).font(.headline).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Text(store.num(status.value))
+                    .font(.system(size: 64, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(ItemPalette.color(Insights.extras(store.data, ref).color))
+                    .contentTransition(.numericText(value: Double(status.value)))
+                if let target = status.target {
+                    Text(store.f("face.outOf", store.num(target))).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 240)
+            .background(Color.zSurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .simultaneousGesture(switchGesture)
+        .accessibilityLabel(status.title)
+        .accessibilityValue(store.num(status.value))
+        .accessibilityHint(store.t("face.a11yHint"))
+        .accessibilityAddTraits(.allowsDirectInteraction)
+    }
+
+    /// Week and month goals plus today's plan mark.
+    @ViewBuilder
+    private func longGoals(ref: ItemRef) -> some View {
+        let weekly = Insights.weekly(store.data, ref)
+        let monthly = Insights.monthly(store.data, ref)
+        let planned = Insights.isPlanned(store.data, ref, on: Date())
+        if weekly != nil || monthly != nil || planned {
+            VStack(spacing: 10) {
+                if planned {
+                    let done = Insights.isDayDone(store.data, ref, day: DayKey.key(Date()))
+                    HStack {
+                        Label(store.t(done ? "plan.doneToday" : "plan.today"), systemImage: done ? "checkmark.circle.fill" : "calendar")
+                            .foregroundStyle(done ? Color.zAccentText : Color.secondary)
+                        Spacer()
+                    }
+                    .font(.footnote)
+                }
+                if let weekly {
+                    goalBar(label: store.f("goal.week", store.num(weekly.value), store.num(weekly.goal)),
+                            value: Double(min(weekly.value, weekly.goal)), total: Double(weekly.goal), done: weekly.done)
+                }
+                if let monthly {
+                    goalBar(label: store.f("goal.month", store.num(monthly.value), store.num(monthly.goal)),
+                            value: Double(min(monthly.value, monthly.goal)), total: Double(monthly.goal), done: monthly.done)
+                }
+            }
+        }
     }
 
     private func cycle(ref: ItemRef, status: ItemStatus) -> (position: Int, length: Int) {
@@ -115,8 +201,11 @@ struct HomeView: View {
         case .program:
             return (status.value, status.target ?? 33)
         case .counter:
-            let length = max(1, store.data.counter(ref.id)?.interval ?? 33)
-            return (status.value % length, length)
+            let counter = store.data.counter(ref.id)
+            // Ring follows the signal interval; without one it shows overall goal progress; else rounds of 33.
+            if let interval = counter?.interval, interval > 0 { return (status.value % interval, interval) }
+            if let goal = counter?.goal, goal > 0 { return (min(status.value, goal), goal) }
+            return (status.value % 33, 33)
         }
     }
 
@@ -198,7 +287,7 @@ struct HomeView: View {
                 Text(label)
                 Spacer()
                 if done {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.zAccent)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.zAccentText)
                 }
             }
             .font(.footnote)
@@ -303,6 +392,7 @@ struct HomeView: View {
             case .program:
                 Button { sheet = .editProgram(ref.id) } label: { Label(store.t("action.edit"), systemImage: "pencil") }
                 Button { confirmRestart = true } label: { Label(store.t("action.restart"), systemImage: "arrow.counterclockwise") }
+                Button { store.duplicateProgram(ref.id) } label: { Label(store.t("action.duplicate"), systemImage: "plus.square.on.square") }
             }
             Button { sheet = .reminder(ref) } label: { Label(store.t("action.reminder"), systemImage: "bell") }
             Button { store.togglePin(ref) } label: {
@@ -313,7 +403,7 @@ struct HomeView: View {
                 Label(store.t("action.archive"), systemImage: "archivebox")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel(store.t("action.more"))
     }

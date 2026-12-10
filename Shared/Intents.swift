@@ -72,8 +72,8 @@ struct IncrementIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         do {
             let result = try SharedActions.tap(ref: item?.ref)
-            await LiveActivitySync.refresh()
-            return .result(value: result.value, dialog: IntentDialog(stringLiteral: "\(result.title): \(result.value)"))
+            await LiveActivitySync.refresh(milestone: result.outcome, ref: item?.ref)
+            return .result(value: result.value, dialog: IntentDialog(stringLiteral: MilestoneText.reply(result, ref: item?.ref)))
         } catch {
             throw IntentFailure.from(error)
         }
@@ -139,12 +139,13 @@ struct LiveIncrementIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         // Never fall back to "the current item": the Lock Screen shows a specific one.
         guard let ref = ItemRef(storageString: itemID) else { throw IntentFailure(key: "error.notFound") }
+        let result: TapResult
         do {
-            try SharedActions.tap(ref: ref)
+            result = try SharedActions.tap(ref: ref)
         } catch {
             throw IntentFailure.from(error)
         }
-        await LiveActivitySync.refresh()
+        await LiveActivitySync.refresh(milestone: result.outcome, ref: ref)
         return .result()
     }
 }

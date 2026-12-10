@@ -27,7 +27,7 @@ final class LiveActivityController {
         _ = try Activity.request(attributes: attributes, content: content, pushType: nil)
     }
 
-    func update(status: ItemStatus?, completed: Bool = false) {
+    func update(status: ItemStatus?, completed: Bool? = nil) {
         guard let status else { return }
         for activity in Activity<ZikrActivityAttributes>.activities where activity.attributes.itemID == status.ref.storageString {
             let state = ZikrActivityAttributes.ContentState(status: status, completed: completed)

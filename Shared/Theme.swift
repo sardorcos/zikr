@@ -28,3 +28,24 @@ extension Color {
     static let zBead = dynamic(light: (0.098, 0.373, 0.302), dark: (0.290, 0.580, 0.475))
     static let zBeadDim = dynamic(light: (0.780, 0.840, 0.800), dark: (0.180, 0.260, 0.235))
 }
+
+/// Colors and symbols a person can give a counter or program.
+enum ItemPalette {
+    static let colors: [Color] = [
+        .zPrimary,
+        Color(red: 0.20, green: 0.45, blue: 0.75),
+        Color(red: 0.55, green: 0.35, blue: 0.75),
+        Color(red: 0.80, green: 0.35, blue: 0.40),
+        Color(red: 0.85, green: 0.55, blue: 0.20),
+        Color(red: 0.70, green: 0.60, blue: 0.25),
+        Color(red: 0.25, green: 0.60, blue: 0.60),
+        Color(red: 0.45, green: 0.47, blue: 0.50),
+    ]
+
+    static let symbols: [String] = [
+        "circle.circle", "list.number", "sun.max", "moon", "sunrise", "sunset", "leaf", "drop",
+        "star", "heart", "hands.sparkles", "book", "figure.walk", "bed.double", "cup.and.saucer", "sparkles",
+    ]
+
+    static func color(_ index: Int) -> Color { colors[min(max(0, index), colors.count - 1)] }
+}

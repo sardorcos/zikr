@@ -71,6 +71,7 @@ struct RecoveryView: View {
         switch issue {
         case .corrupt: return store.t("recovery.corruptTitle")
         case .newerVersion: return store.t("recovery.newerTitle")
+        case .unavailable: return store.t("recovery.lockedTitle")
         }
     }
 
@@ -78,6 +79,7 @@ struct RecoveryView: View {
         switch issue {
         case .corrupt: return store.t("recovery.corruptMessage")
         case .newerVersion: return store.t("recovery.newerMessage")
+        case .unavailable: return store.t("recovery.lockedMessage")
         }
     }
 
@@ -85,6 +87,7 @@ struct RecoveryView: View {
         switch issue {
         case .corrupt(let url): return url ?? store.file.quarantinedFiles().first
         case .newerVersion: return store.file.url
+        case .unavailable: return nil
         }
     }
 }

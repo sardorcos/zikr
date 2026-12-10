@@ -3,6 +3,11 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
+enum SummaryPeriod: String, Identifiable {
+    case week, month, year
+    var id: String { rawValue }
+}
+
 enum AppTab: Hashable {
     case home, items, stats, settings
 }
@@ -10,6 +15,8 @@ enum AppTab: Hashable {
 enum LoadIssue: Equatable {
     case corrupt(URL?)
     case newerVersion(Int)
+    /// The file exists but cannot be read yet (iPhone not unlocked since reboot). Retried automatically.
+    case unavailable
 }
 
 struct AlertInfo: Identifiable {
@@ -64,6 +71,9 @@ final class AppStore {
     private(set) var nightCompletionToken = 0
     /// Bumped at midnight / time-zone change; views that show "today" read it so they refresh.
     private(set) var dayRefresh = 0
+    /// Set when a summary notification is opened; the Statistics tab shows that summary.
+    var summaryPeriod: SummaryPeriod?
+    private(set) var cloudStatus: CloudSync.Status = .off
 
     @ObservationIgnored let file: DataFile
     @ObservationIgnored let haptics = Haptics()
@@ -80,6 +90,8 @@ final class AppStore {
     @ObservationIgnored private var reminderTask: Task<Void, Never>?
     @ObservationIgnored private var backgroundSaveID: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var lastSeenDay = DayKey.key(Date())
+    @ObservationIgnored private var syncEpoch = 0
+    @ObservationIgnored private var protectedDataObserver: NSObjectProtocol?
 
     init(file: DataFile = .shared) {
         self.file = file
@@ -98,6 +110,9 @@ final class AppStore {
         case .newerVersion(let version):
             data = ZikrData()
             issue = .newerVersion(version)
+        case .unavailable:
+            data = ZikrData()
+            issue = .unavailable
         }
         loadIssue = issue
         recoveredElements = recovered
@@ -114,7 +129,15 @@ final class AppStore {
         }
         #endif
 
-        sync.onCommitted = { [weak self] result, count in self?.didCommit(result, count: count) }
+        sync.onCommitted = { [weak self] result, count, epoch in
+            guard let self, epoch == self.syncEpoch else { return }
+            self.didCommit(result, count: count)
+        }
+        // Data locked at launch (before first unlock): load it as soon as it becomes readable.
+        protectedDataObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retryUnavailableLoad() }
+        }
         sync.onFailure = { [weak self] error in self?.didFailToSave(error) }
         darwinObserver = DarwinObserver(name: DarwinNotifier.name) { [weak self] in self?.reloadFromDisk() }
         NotificationRouter.handler = { [weak self] ref in self?.openFromNotification(ref) }
@@ -124,6 +147,29 @@ final class AppStore {
         }
         liveActivityRef = currentLiveRef()
         connectWatch()
+        CloudSync.shared.onStatus = { [weak self] status in self?.cloudStatus = status }
+    }
+
+    // MARK: iCloud
+
+    /// Downloads the iCloud copy, merges it into the live data (through the normal mutation
+    /// pipeline, so the disk gets exactly what is shown) and uploads the result.
+    func syncWithCloud() {
+        guard data.settings.iCloudSync, loadIssue == nil else { return }
+        Task {
+            await CloudSync.shared.sync { [weak self] remote in
+                guard let self, self.loadIssue == nil, self.data.settings.iCloudSync else { return nil }
+                if let remote {
+                    self.attempt { d in d = DataMerge.merge(local: d, remote: remote) }
+                }
+                return self.data
+            }
+        }
+    }
+
+    func setICloudSync(_ value: Bool) {
+        attempt { d in d.settings.iCloudSync = value }
+        if value { syncWithCloud() } else { cloudStatus = .off }
     }
 
     // MARK: Apple Watch
@@ -134,20 +180,24 @@ final class AppStore {
             guard let self else { return .empty }
             return WatchSnapshot.from(self.data, language: self.language)
         }
-        bridge.applyTap = { [weak self] tap in self?.applyWatchTap(tap) ?? false }
+        bridge.applyTap = { [weak self] tap in self?.applyWatchTap(tap) ?? .retryLater }
+        bridge.isSaved = { [weak self] in self?.inFlight == 0 }
         bridge.activate()
     }
 
     /// A tap or undo made on the watch, attributed to the moment it happened on the wrist.
     @discardableResult
-    func applyWatchTap(_ tap: WatchTap) -> Bool {
-        guard let ref = ItemRef(storageString: tap.ref), data.isLive(ref) else { return false }
+    func applyWatchTap(_ tap: WatchTap) -> WatchBridge.ApplyResult {
+        // Data not readable/writable right now: keep the tap on the watch and retry later.
+        guard loadIssue == nil else { return .retryLater }
+        guard let ref = ItemRef(storageString: tap.ref), data.isLive(ref) else { return .rejected }
         let at = min(tap.at, Date())
         let result: Result<Void, Error> = tap.delta < 0
             ? mutate { d in _ = try Actions.undo(&d, ref: ref, now: at) }
             : mutate { d in _ = try Actions.tap(&d, ref: ref, now: at) }
-        if case .success = result { scheduleLiveActivityUpdate(); return true }
-        return false
+        if case .success = result { scheduleLiveActivityUpdate(); return .applied }
+        // e.g. nothing to undo, or the value limit: the tap can never apply.
+        return .rejected
     }
 
     // MARK: Localization helpers
@@ -208,6 +258,8 @@ final class AppStore {
     private func didCommit(_ result: ZikrData, count: Int) {
         inFlight = max(0, inFlight - count)
         reloadWidgetsSoon()
+        // Everything applied so far is on disk: watch taps can now be acknowledged.
+        if inFlight == 0 { WatchBridge.shared.confirmSaved() }
         // Adopt the file state (which may include widget/intent changes) once nothing newer is pending.
         if inFlight == 0 && result != data {
             data = result
@@ -252,7 +304,32 @@ final class AppStore {
 
     // MARK: Scene lifecycle
 
+    /// Re-reads the file after it was unreadable at launch. Never writes anything itself.
+    func retryUnavailableLoad() {
+        guard loadIssue == .unavailable else { return }
+        switch file.load() {
+        case .missing:
+            loadIssue = nil
+            sync.setBlocked(false)
+        case .loaded(let loaded, let dropped):
+            data = loaded
+            recoveredElements = dropped
+            loadIssue = nil
+            sync.setBlocked(false)
+            resyncReminders()
+            WidgetCenter.shared.reloadAllTimelines()
+        case .corrupt(let url):
+            loadIssue = .corrupt(url)
+        case .newerVersion(let version):
+            loadIssue = .newerVersion(version)
+        case .unavailable:
+            break
+        }
+    }
+
     func sceneBecameActive() {
+        retryUnavailableLoad()
+        syncWithCloud()
         haptics.prepare()
         if DayKey.key(Date()) != lastSeenDay { refreshForNewDay() }
         reloadFromDisk()
@@ -260,6 +337,9 @@ final class AppStore {
     }
 
     func sceneEnteredBackground() {
+        // Today's progress may have met a goal: smart reminders for today are dropped.
+        resyncReminders()
+        syncWithCloud()
         idleTask?.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         pauseTimer()
@@ -295,7 +375,8 @@ final class AppStore {
             keepAwakeWhileCounting()
             if result.outcome == .programCompleted {
                 if liveActivityRef == ref {
-                    liveActivity.update(status: Actions.status(data, ref: ref), completed: true)
+                    // The status itself now reports `completed`, so later pushes keep the mark.
+                    liveActivity.update(status: Actions.status(data, ref: ref))
                     lastLiveUpdate = Date()
                 }
                 if nightModePresented {
@@ -440,6 +521,51 @@ final class AppStore {
 
     // MARK: Organizing
 
+    /// Color, symbol, plan and week/month goals of a counter or program.
+    func updateExtras(_ ref: ItemRef, _ change: @escaping (inout ItemExtras) -> Void) {
+        attempt { d in
+            switch ref.kind {
+            case .counter:
+                guard let i = d.counters.firstIndex(where: { $0.id == ref.id }) else { throw EngineError.notFound }
+                change(&d.counters[i].extras)
+            case .program:
+                guard let i = d.programs.firstIndex(where: { $0.id == ref.id }) else { throw EngineError.notFound }
+                change(&d.programs[i].extras)
+            }
+        }
+        resyncReminders()
+    }
+
+    /// Copies a program (steps, look and plan) without its history.
+    func duplicateProgram(_ id: UUID) {
+        guard let source = data.program(id) else { return }
+        guard data.activePrograms.count < Limits.activePrograms else { show(EngineError.programLimit); return }
+        let title = String(f("action.copyTitle", source.title).prefix(Limits.titleLength))
+        do {
+            var copy = try ProgramEngine.create(title: title, steps: source.steps.map { StepDraft(title: $0.title, target: $0.target) },
+                                                note: source.note)
+            copy.extras = source.extras
+            copy.extras.sessions = []
+            let made = copy
+            try run { d in
+                guard !d.programs.contains(where: { $0.id == made.id }) else { return }
+                d.programs.append(made)
+                d.active = .program(made.id)
+            }
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Switches to the next or previous item in list order (swipe on the Count screen).
+    func selectAdjacent(_ step: Int) {
+        let list = rows()
+        guard list.count > 1, let current = activeRef, let index = list.firstIndex(where: { $0.ref == current }) else { return }
+        let next = list[(index + step + list.count) % list.count].ref
+        if data.settings.haptics { haptics.undo() }
+        select(next)
+    }
+
     func togglePin(_ ref: ItemRef) {
         attempt { d in try Actions.togglePin(ref, in: &d) }
     }
@@ -460,7 +586,11 @@ final class AppStore {
 
     func delete(_ ref: ItemRef) {
         if timerRef == ref { timerRef = nil; timerStart = nil }
-        attempt { d in Actions.delete(ref, in: &d) }
+        // Permanent deletion: keep a copy of the file as it was, restorable from Settings.
+        sync.flush()
+        file.keepCopy(prefix: "before-delete")
+        let now = Date()
+        attempt { d in Actions.delete(ref, in: &d, now: now) }
         if liveActivityRef == ref { endLiveActivity() }
         resyncReminders()
     }
@@ -496,6 +626,15 @@ final class AppStore {
     }
 
     private func openFromNotification(_ raw: String) {
+        if raw == "goals:" {
+            tab = .items
+            return
+        }
+        if raw.hasPrefix("summary:") {
+            summaryPeriod = raw == "summary:month" ? .month : .week
+            tab = .stats
+            return
+        }
         guard let ref = ItemRef(storageString: raw), data.isLive(ref) else { return }
         select(ref)
     }
@@ -513,6 +652,16 @@ final class AppStore {
     func setKeepScreenOn(_ value: Bool) { attempt { d in d.settings.keepScreenOn = value } }
     func setNightShowDigits(_ value: Bool) { attempt { d in d.settings.nightShowDigits = value } }
     func setNightOpacity(_ value: Double) { attempt { d in d.settings.nightDigitsOpacity = min(1, max(0.1, value)) } }
+    func setOneHandMode(_ value: Bool) { attempt { d in d.settings.oneHandMode = value } }
+    func setNightTimeout(_ minutes: Int) { attempt { d in d.settings.nightTimeoutMinutes = min(240, max(0, minutes)) } }
+    func setSmartReminders(_ value: Bool) {
+        attempt { d in d.settings.smartReminders = value }
+        resyncReminders()
+    }
+    func setSummaries(_ value: Bool) {
+        attempt { d in d.settings.summaries = value }
+        resyncReminders()
+    }
 
     func completeOnboarding(with choice: StarterChoice?) {
         do {
@@ -549,6 +698,20 @@ final class AppStore {
         let seconds = Int(date.timeIntervalSince(start))
         guard seconds > 0 else { return }
         attempt { d in Actions.record(seconds: seconds, ref: ref, in: &d, now: date) }
+        if data.settings.healthMindful { HealthMindful.save(start: start, end: date) }
+    }
+
+    /// Turning Health on asks for permission first; denied permission leaves it off.
+    func setHealthMindful(_ value: Bool) async {
+        guard value else {
+            attempt { d in d.settings.healthMindful = false }
+            return
+        }
+        guard await HealthMindful.requestAccess() else {
+            alert = AlertInfo(title: t("health.deniedTitle"), message: t("health.deniedMessage"))
+            return
+        }
+        attempt { d in d.settings.healthMindful = true }
     }
 
     func elapsed(at date: Date) -> Int {
@@ -578,6 +741,8 @@ final class AppStore {
         var next = replacement
         next.onboardingDone = true
         try file.replace(with: next)
+        // Commits still on their way to the main thread belong to the old data: ignore them.
+        syncEpoch = sync.startNewEpoch()
         data = next
         inFlight = 0
         endLiveActivity()
@@ -644,7 +809,8 @@ final class AppStore {
     }
 
     private func scheduleLiveActivityUpdate() {
-        guard liveActivityRef != nil else { return }
+        // While the app is on screen its own Live Activity is not visible: update on leaving instead.
+        guard liveActivityRef != nil, UIApplication.shared.applicationState != .active else { return }
         let elapsed = Date().timeIntervalSince(lastLiveUpdate)
         if elapsed >= 1 {
             pushLiveActivity()

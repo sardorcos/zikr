@@ -12,6 +12,7 @@ struct CounterEditor: View {
     @State private var interval = "33"
     @State private var dailyGoal = ""
     @State private var note = ""
+    @State private var extras = ExtrasDraft()
     @State private var errorText: String?
     @State private var loaded = false
     @FocusState private var titleFocused: Bool
@@ -59,6 +60,8 @@ struct CounterEditor: View {
                         .lineLimit(3...8)
                 }
 
+                ExtrasSections(draft: $extras, isProgram: false)
+
                 if let errorText {
                     Section {
                         Label(errorText, systemImage: "exclamationmark.circle")
@@ -94,6 +97,7 @@ struct CounterEditor: View {
         interval = c.interval.map(String.init) ?? ""
         dailyGoal = c.dailyGoal.map(String.init) ?? ""
         note = c.note
+        extras = ExtrasDraft(c.extras)
     }
 
     private func save() {
@@ -102,11 +106,16 @@ struct CounterEditor: View {
             if hasGoal && g == nil { throw EngineError.goalOutOfRange }
             let i = try NumberParse.optionalPositive(interval, error: .intervalOutOfRange)
             let d = try NumberParse.optionalPositive(dailyGoal, error: .dailyGoalOutOfRange)
+            var look = ItemExtras()
+            try extras.apply(to: &look) // validate before saving anything
+            let draft = extras
             if let id = counterID {
                 try store.updateCounter(id: id, title: title, goal: g, interval: i, dailyGoal: d, note: note)
+                store.updateExtras(.counter(id)) { try? draft.apply(to: &$0) }
             } else {
                 let start = try NumberParse.nonNegative(initial, error: .valueOutOfRange)
                 try store.createCounter(title: title, initial: start, goal: g, interval: i, dailyGoal: d, note: note)
+                if let ref = store.activeRef { store.updateExtras(ref) { try? draft.apply(to: &$0) } }
                 store.tab = .home
             }
             dismiss()
@@ -132,6 +141,7 @@ struct ProgramEditor: View {
     @State private var title = ""
     @State private var steps: [StepRow] = []
     @State private var note = ""
+    @State private var extras = ExtrasDraft(symbol: "list.number")
     @State private var errorText: String?
     @State private var loaded = false
 
@@ -211,6 +221,8 @@ struct ProgramEditor: View {
                         .lineLimit(3...8)
                 }
 
+                ExtrasSections(draft: $extras, isProgram: true)
+
                 if let errorText {
                     Section {
                         Label(errorText, systemImage: "exclamationmark.circle")
@@ -255,6 +267,7 @@ struct ProgramEditor: View {
         if let id = programID, let p = store.data.program(id) {
             title = p.title
             note = p.note
+            extras = ExtrasDraft(p.extras)
             steps = p.steps.map { StepRow(title: $0.title, target: String($0.target)) }
         } else {
             steps = [33, 33, 34].enumerated().map { index, target in
@@ -271,10 +284,15 @@ struct ProgramEditor: View {
                 }
                 return StepDraft(title: row.title, target: target)
             }
+            var look = ItemExtras()
+            try extras.apply(to: &look)
+            let draft = extras
             if let id = programID {
                 try store.updateProgram(id: id, title: title, steps: drafts, note: note)
+                store.updateExtras(.program(id)) { try? draft.apply(to: &$0) }
             } else {
                 try store.createProgram(title: title, steps: drafts, note: note)
+                if let ref = store.activeRef { store.updateExtras(ref) { try? draft.apply(to: &$0) } }
                 store.tab = .home
             }
             dismiss()
@@ -329,5 +347,118 @@ struct CorrectionSheet: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Look, plan and longer goals (shared by both editors)
+
+struct ExtrasDraft: Equatable {
+    var color = 0
+    var symbol = "circle.circle"
+    var planDays: Set<Int> = []
+    var weeklyGoal = ""
+    var monthlyGoal = ""
+
+    init(symbol: String = "circle.circle") { self.symbol = symbol }
+
+    init(_ extras: ItemExtras) {
+        color = extras.color
+        symbol = extras.symbol
+        planDays = Set(extras.planDays)
+        weeklyGoal = extras.weeklyGoal.map(String.init) ?? ""
+        monthlyGoal = extras.monthlyGoal.map(String.init) ?? ""
+    }
+
+    func apply(to extras: inout ItemExtras) throws {
+        extras.color = color
+        extras.symbol = symbol
+        extras.planDays = planDays.sorted()
+        extras.weeklyGoal = try NumberParse.optionalPositive(weeklyGoal, error: .goalOutOfRange)
+        extras.monthlyGoal = try NumberParse.optionalPositive(monthlyGoal, error: .goalOutOfRange)
+    }
+}
+
+struct ExtrasSections: View {
+    @Environment(AppStore.self) private var store
+    @Binding var draft: ExtrasDraft
+    /// Programs count completed runs toward longer goals, counters count taps.
+    let isProgram: Bool
+
+    var body: some View {
+        Section(store.t("editor.look")) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 10) {
+                ForEach(ItemPalette.colors.indices, id: \.self) { index in
+                    Button {
+                        draft.color = index
+                    } label: {
+                        Circle()
+                            .fill(ItemPalette.colors[index])
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().stroke(Color.primary, lineWidth: draft.color == index ? 2.5 : 0).padding(-3))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(store.f("editor.colorA11y", store.num(index + 1)))
+                    .accessibilityAddTraits(draft.color == index ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 10) {
+                ForEach(ItemPalette.symbols, id: \.self) { symbol in
+                    Button {
+                        draft.symbol = symbol
+                    } label: {
+                        Image(systemName: symbol)
+                            .font(.body)
+                            .frame(width: 34, height: 34)
+                            .foregroundStyle(draft.symbol == symbol ? Color.zOnPrimary : ItemPalette.color(draft.color))
+                            .background(draft.symbol == symbol ? ItemPalette.color(draft.color) : Color.zSoft,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(draft.symbol == symbol ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+        }
+
+        Section {
+            let symbols = L10n.weekdaySymbols(store.language)
+            HStack(spacing: 6) {
+                ForEach(L10n.orderedWeekdays(store.language), id: \.self) { day in
+                    let on = draft.planDays.contains(day)
+                    Button {
+                        if on { draft.planDays.remove(day) } else { draft.planDays.insert(day) }
+                    } label: {
+                        Text(symbols[day - 1])
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .foregroundStyle(on ? Color.zOnPrimary : Color.zPrimary)
+                            .background(on ? Color.zPrimary : Color.zSoft, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            HStack {
+                Button(store.t("reminders.everyDay")) { draft.planDays = Set(1...7) }
+                Spacer()
+                Button(store.t("plan.none")) { draft.planDays = [] }
+            }
+            .font(.subheadline)
+            .buttonStyle(.borderless)
+        } header: {
+            Text(store.t("editor.plan"))
+        } footer: {
+            Text(store.t(isProgram ? "editor.planFooterProgram" : "editor.planFooterCounter"))
+        }
+
+        Section {
+            NumberField(title: store.t("editor.weeklyGoal"), text: $draft.weeklyGoal, placeholder: store.t("editor.optional"))
+            NumberField(title: store.t("editor.monthlyGoal"), text: $draft.monthlyGoal, placeholder: store.t("editor.optional"))
+        } footer: {
+            Text(store.t(isProgram ? "editor.longGoalsFooterProgram" : "editor.longGoalsFooterCounter"))
+        }
     }
 }

@@ -20,6 +20,11 @@ final class WatchModel: NSObject {
     @ObservationIgnored private let snapshotKey = "zikr.watch.snapshot"
     @ObservationIgnored private let pendingKey = "zikr.watch.pending"
     @ObservationIgnored private let selectedKey = "zikr.watch.selected"
+    @ObservationIgnored private let deviceKey = "zikr.watch.device"
+    @ObservationIgnored private let seqKey = "zikr.watch.seq"
+    /// Identifies this watch install for the phone's watermark (protocol v2).
+    @ObservationIgnored private var deviceID = ""
+    @ObservationIgnored private var nextSeq = 0
 
     override init() {
         super.init()
@@ -33,6 +38,24 @@ final class WatchModel: NSObject {
         snapshot = WatchSnapshot.decode(defaults.data(forKey: snapshotKey)) ?? .empty
         pending = (try? JSONDecoder().decode([WatchTap].self, from: defaults.data(forKey: pendingKey) ?? Data())) ?? []
         selectedID = defaults.string(forKey: selectedKey)
+        if let saved = defaults.string(forKey: deviceKey) {
+            deviceID = saved
+        } else {
+            deviceID = UUID().uuidString
+            defaults.set(deviceID, forKey: deviceKey)
+        }
+        nextSeq = defaults.integer(forKey: seqKey)
+        // Taps queued by an older build have no sequence number yet: number them now, in order.
+        if pending.contains(where: { $0.seq == nil }) {
+            pending = pending.map { tap in
+                guard tap.seq == nil else { return tap }
+                var numbered = tap
+                numbered.device = deviceID
+                numbered.seq = takeSeq()
+                return numbered
+            }
+            persistPending()
+        }
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -52,7 +75,13 @@ final class WatchModel: NSObject {
 
     /// Items with unconfirmed taps applied on top of the phone's numbers.
     var items: [WatchItem] {
-        var byID = Dictionary(uniqueKeysWithValues: snapshot.items.map { ($0.id, $0) })
+        // A snapshot from an earlier day must not show yesterday's "today".
+        let stale = !Calendar.current.isDateInToday(snapshot.generatedAt)
+        var byID = Dictionary(uniqueKeysWithValues: snapshot.items.map { item -> (String, WatchItem) in
+            var copy = item
+            if stale { copy.today = 0 }
+            return (item.id, copy)
+        })
         for tap in pending {
             guard var item = byID[tap.ref] else { continue }
             _ = WatchEmulation.apply(tap.delta, to: &item)
@@ -90,7 +119,7 @@ final class WatchModel: NSObject {
     private func record(_ delta: Int) {
         guard var item = current else { return }
         let milestone = WatchEmulation.apply(delta, to: &item)
-        let tap = WatchTap(ref: item.id, delta: delta, at: Date())
+        let tap = WatchTap(ref: item.id, delta: delta, at: Date(), device: deviceID, seq: takeSeq())
         pending.append(tap)
         persistPending()
         if snapshot.haptics { play(delta < 0 ? .directionDown : haptic(for: milestone)) }
@@ -116,10 +145,21 @@ final class WatchModel: NSObject {
 
     // MARK: Sync
 
+    private func takeSeq() -> Int {
+        nextSeq += 1
+        defaults.set(nextSeq, forKey: seqKey)
+        return nextSeq
+    }
+
     private func send(_ tap: WatchTap) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated, let data = tap.encoded() else { return }
-        // Queued by the system and delivered even if the phone is not reachable right now.
+        // Queued by the system and delivered in order even if the phone is not reachable right now.
         _ = WCSession.default.transferUserInfo([WatchSync.tapKey: data])
+        // When the phone is reachable, a message also wakes the iPhone app immediately (the phone
+        // ignores whichever copy arrives second, by sequence number).
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage([WatchSync.messageKey: data], replyHandler: nil, errorHandler: nil)
+        }
     }
 
     /// Re-queues taps that were recorded before the session was activated.
@@ -134,7 +174,11 @@ final class WatchModel: NSObject {
 
     private func adopt(_ incoming: WatchSnapshot) {
         let applied = Set(incoming.applied)
-        pending.removeAll { applied.contains($0.id) }
+        let ack = incoming.acks?[deviceID] ?? 0
+        pending.removeAll { tap in
+            if let seq = tap.seq, tap.device == deviceID { return seq <= ack }
+            return applied.contains(tap.id)
+        }
         persistPending()
         snapshot = incoming
         if let data = incoming.encoded() { defaults.set(data, forKey: snapshotKey) }

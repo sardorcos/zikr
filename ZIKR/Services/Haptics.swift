@@ -11,6 +11,7 @@ final class Haptics {
     func prepare() {
         light.prepare()
         rigid.prepare()
+        heavy.prepare()
         notification.prepare()
     }
 

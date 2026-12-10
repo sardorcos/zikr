@@ -261,7 +261,7 @@ def apply_version_localizations(asc, version, meta, base_dir):
     existing = {l["attributes"]["locale"]: l for l in asc.all(f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations")}
     result = {}
     for locale, loc in meta["locales"].items():
-        attrs = {k: loc[k] for k in ("description", "keywords", "promotionalText") if k in loc}
+        attrs = {k: loc[k] for k in ("description", "keywords", "promotionalText", "whatsNew") if k in loc}
         attrs["supportUrl"] = meta["supportUrl"]
         if meta.get("marketingUrl"):
             attrs["marketingUrl"] = meta["marketingUrl"]

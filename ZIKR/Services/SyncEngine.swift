@@ -14,10 +14,12 @@ final class SyncEngine: @unchecked Sendable {
     private var pending: [Mutation] = []
     private var drainScheduled = false
     private var blocked = false
+    /// Bumped when the whole data set is replaced (restore); commits from before are ignored.
+    private var epoch = 0
 
     /// Called on the main actor after a successful write with the file state and how many
     /// queued mutations it contains.
-    var onCommitted: (@MainActor (ZikrData, Int) -> Void)?
+    var onCommitted: (@MainActor (ZikrData, Int, Int) -> Void)?
     var onFailure: (@MainActor (Error) -> Void)?
 
     init(file: DataFile) {
@@ -39,6 +41,16 @@ final class SyncEngine: @unchecked Sendable {
     }
 
     /// Writes everything that is queued before returning. Call when the app leaves the foreground.
+    /// Drops queued mutations and starts a new epoch (used after the whole file was replaced).
+    /// Returns the new epoch; commits tagged with an older one must be ignored.
+    func startNewEpoch() -> Int {
+        queue.sync {
+            pending.removeAll()
+            epoch += 1
+            return epoch
+        }
+    }
+
     func flush() {
         queue.sync { self.drain() }
     }
@@ -74,7 +86,8 @@ final class SyncEngine: @unchecked Sendable {
             }
             // No Darwin notification here: only the app listens for them, and this is the app.
             let callback = onCommitted
-            DispatchQueue.main.async { MainActor.assumeIsolated { callback?(result, batch.count) } }
+            let commitEpoch = epoch
+            DispatchQueue.main.async { MainActor.assumeIsolated { callback?(result, batch.count, commitEpoch) } }
         } catch {
             // Keep the mutations and retry later instead of losing them.
             pending.insert(contentsOf: batch, at: 0)

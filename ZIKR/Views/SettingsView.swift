@@ -77,8 +77,19 @@ struct SettingsView: View {
 
     private var counting: some View {
         Section {
+            Toggle(isOn: Binding(get: { store.data.settings.oneHandMode }, set: { store.setOneHandMode($0) })) {
+                Label(store.t("settings.oneHand"), systemImage: "hand.point.up.left")
+            }
             Toggle(isOn: Binding(get: { store.data.settings.keepScreenOn }, set: { store.setKeepScreenOn($0) })) {
                 Label(store.t("settings.keepScreenOn"), systemImage: "sun.max")
+            }
+            Picker(selection: Binding(get: { store.data.settings.nightTimeoutMinutes }, set: { store.setNightTimeout($0) })) {
+                Text(store.t("settings.nightTimeoutNever")).tag(0)
+                ForEach([10, 20, 30, 60], id: \.self) { minutes in
+                    Text(store.f("settings.minutes", store.num(minutes))).tag(minutes)
+                }
+            } label: {
+                Label(store.t("settings.nightTimeout"), systemImage: "moon.zzz")
             }
             Toggle(isOn: Binding(get: { store.data.settings.nightShowDigits }, set: { store.setNightShowDigits($0) })) {
                 Label(store.t("settings.nightDigits"), systemImage: "moon")
@@ -127,10 +138,49 @@ struct SettingsView: View {
         } footer: {
             Text(store.t("settings.remindersFooter"))
         }
+        Section {
+            Toggle(isOn: Binding(get: { store.data.settings.smartReminders }, set: { store.setSmartReminders($0) })) {
+                Label(store.t("settings.smartReminders"), systemImage: "bell.badge")
+            }
+            Toggle(isOn: Binding(get: { store.data.settings.summaries }, set: { store.setSummaries($0) })) {
+                Label(store.t("settings.summaries"), systemImage: "text.badge.checkmark")
+            }
+            if HealthMindful.isAvailable {
+                Toggle(isOn: Binding(get: { store.data.settings.healthMindful },
+                                     set: { value in Task { await store.setHealthMindful(value) } })) {
+                    Label(store.t("settings.health"), systemImage: "heart.text.square")
+                }
+            }
+        } header: {
+            Text(store.t("settings.motivation"))
+        } footer: {
+            Text(store.t("settings.motivationFooter"))
+        }
+    }
+
+    private var cloudStatusText: String {
+        switch store.cloudStatus {
+        case .off: return store.t("cloud.statusOff")
+        case .syncing: return store.t("cloud.statusSyncing")
+        case .synced(let date): return store.f("cloud.statusSynced", date.formatted(.dateTime.hour().minute().locale(store.locale)))
+        case .noAccount: return store.t("cloud.statusNoAccount")
+        case .failed: return store.t("cloud.statusFailed")
+        }
     }
 
     private var dataSection: some View {
         Section {
+            Toggle(isOn: Binding(get: { store.data.settings.iCloudSync }, set: { store.setICloudSync($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(store.t("cloud.sync"), systemImage: "icloud")
+                    if store.data.settings.iCloudSync {
+                        Text(cloudStatusText).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if store.data.settings.iCloudSync {
+                Button { store.syncWithCloud() } label: { Label(store.t("cloud.syncNow"), systemImage: "arrow.triangle.2.circlepath") }
+            }
             if !AppGroup.isSharedContainerAvailable {
                 Label(store.t("settings.appGroupMissing"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
@@ -205,6 +255,8 @@ struct SettingsView: View {
 struct SnapshotsView: View {
     @Environment(AppStore.self) private var store
     @State private var pending: SnapshotInfo?
+    @State private var pendingFile: URL?
+    @State private var shareFile: URL?
 
     var body: some View {
         List {
@@ -225,8 +277,42 @@ struct SnapshotsView: View {
                     Text(store.t("backup.snapshotsFooter"))
                 }
             }
+            // Copies kept before deletions and restores, plus files set aside as unreadable.
+            let saved = store.file.quarantinedFiles()
+            if !saved.isEmpty {
+                Section {
+                    ForEach(saved, id: \.self) { url in
+                        Button {
+                            pendingFile = url
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(savedTitle(url))
+                                Text(savedDate(url)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .swipeActions {
+                            Button { shareFile = url } label: { Label(store.t("recovery.shareFile"), systemImage: "square.and.arrow.up") }
+                        }
+                    }
+                } header: {
+                    Text(store.t("backup.savedFiles"))
+                } footer: {
+                    Text(store.t("backup.savedFilesFooter"))
+                }
+            }
         }
         .navigationTitle(store.t("backup.snapshots"))
+        .sheet(item: $shareFile) { ShareSheet(items: [$0]) }
+        .confirmationDialog(store.t("backup.restoreConfirm"), isPresented: Binding(
+            get: { pendingFile != nil }, set: { if !$0 { pendingFile = nil } }), titleVisibility: .visible) {
+            Button(store.t("backup.restore"), role: .destructive) {
+                if let url = pendingFile {
+                    do { try store.restore(try store.previewBackup(try Data(contentsOf: url))) } catch { store.show(error) }
+                }
+                pendingFile = nil
+            }
+            Button(store.t("common.cancel"), role: .cancel) { pendingFile = nil }
+        }
         .confirmationDialog(store.t("backup.restoreConfirm"), isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
             Button(store.t("backup.restore"), role: .destructive) {
@@ -237,6 +323,23 @@ struct SnapshotsView: View {
             }
             Button(store.t("common.cancel"), role: .cancel) { pending = nil }
         }
+    }
+}
+
+extension SnapshotsView {
+    private func savedTitle(_ url: URL) -> String {
+        let name = url.lastPathComponent
+        for kind in ["before-delete", "before-restore", "pre-migration", "recovered", "corrupt"] where name.hasPrefix(kind) {
+            return store.t("backup.saved.\(kind)")
+        }
+        return name
+    }
+
+    /// File names carry a Unix timestamp: prefix-<seconds>-<random>.json
+    private func savedDate(_ url: URL) -> String {
+        let parts = url.deletingPathExtension().lastPathComponent.split(separator: "-")
+        guard let stamp = parts.compactMap({ Double($0) }).first(where: { $0 > 1_000_000_000 }) else { return url.lastPathComponent }
+        return Date(timeIntervalSince1970: stamp).formatted(.dateTime.day().month().year().hour().minute().locale(store.locale))
     }
 }
 
