@@ -176,12 +176,14 @@ final class WatchModel: NSObject {
         let applied = Set(incoming.applied)
         let ack = incoming.acks?[deviceID] ?? 0
         pending.removeAll { tap in
-            if let seq = tap.seq, tap.device == deviceID { return seq <= ack }
-            return applied.contains(tap.id)
+            // v1 copies of a tap may still be in flight after an upgrade: either ack drops it.
+            applied.contains(tap.id) || (tap.device == deviceID && (tap.seq ?? .max) <= ack)
         }
         persistPending()
         snapshot = incoming
         if let data = incoming.encoded() { defaults.set(data, forKey: snapshotKey) }
+        // Anything still pending was not applied (e.g. the phone could not save yet): send it again.
+        if !pending.isEmpty, WCSession.default.activationState == .activated { resendUnqueued() }
         if let selectedID, !incoming.items.contains(where: { $0.id == selectedID }) {
             self.selectedID = nil
             defaults.removeObject(forKey: selectedKey)

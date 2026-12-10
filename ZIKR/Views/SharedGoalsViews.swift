@@ -38,7 +38,8 @@ struct SharedGoalsSection: View {
         } footer: {
             Text(goalsStore.lastError == "account" ? store.t("goals.noAccount") : store.t("goals.footer"))
         }
-        .task { await goalsStore.refresh() }
+        // CloudKit is contacted only once the person has goals (or creates one), never just for showing the list.
+        .task { if !goalsStore.goals.isEmpty { await goalsStore.refresh() } }
         .sheet(isPresented: $creating) { CreateSharedGoalSheet().storeAlert() }
         .sheet(item: $opened) { goal in SharedGoalView(goalID: goal.id).storeAlert() }
     }

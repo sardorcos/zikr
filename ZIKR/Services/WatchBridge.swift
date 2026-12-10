@@ -111,13 +111,18 @@ final class WatchBridge: NSObject {
 }
 
 extension WatchBridge {
-    /// Taps arrive in order (transferUserInfo is FIFO; a duplicate message copy is filtered by seq).
+    /// Applies taps strictly in sequence. A tap that arrives ahead of a gap (its message copy beat
+    /// queued earlier taps) is ignored without moving the watermark; the in-order copy comes later.
     private func receiveV2(_ tap: WatchTap, device: String, seq: Int) {
-        let last = max(provisional[device] ?? -1, confirmed[device] ?? -1)
-        guard seq > last else {
-            scheduleSnapshot()
-            return
+        let known = provisional[device] ?? confirmed[device]
+        if let last = known {
+            guard seq > last else {
+                scheduleSnapshot() // duplicate: re-send the ack
+                return
+            }
+            guard seq == last + 1 else { return } // gap: wait for the earlier taps
         }
+        // First tap ever seen from this watch (or the phone lost its watermark): start from here.
         switch applyTap?(tap) ?? .retryLater {
         case .retryLater:
             return // not acknowledged: the watch keeps it and sends it again later

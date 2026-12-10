@@ -19,8 +19,8 @@ enum ReminderScheduler {
     /// Registers the notification category with the snooze button. Call once at launch.
     static func registerCategories(language: AppLanguage) {
         let snooze = UNNotificationAction(identifier: snoozeAction, title: L10n.t("reminders.snooze", language), options: [])
-        let category = UNNotificationCategory(identifier: category, actions: [snooze], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        let reminderCategory = UNNotificationCategory(identifier: Self.category, actions: [snooze], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([reminderCategory])
     }
 
     static func requestAuthorization() async -> Authorization {
@@ -52,13 +52,20 @@ enum ReminderScheduler {
 
         for reminder in data.reminders where reminder.enabled && data.isLive(reminder.target) {
             guard let title = data.title(of: reminder.target) else { continue }
-            for offset in 0..<7 {
-                guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)),
-                      reminder.weekdays.contains(calendar.component(.weekday, from: day)),
-                      let fire = calendar.date(bySettingHour: reminder.hour, minute: reminder.minute, second: 0, of: day),
-                      fire > now else { continue }
-                // Smart reminders: nothing to remind about if today's work is already done.
-                if offset == 0, data.settings.smartReminders, Insights.isDayDone(data, reminder.target, day: today) { continue }
+            let todayWeekday = calendar.component(.weekday, from: now)
+            let skipToday = data.settings.smartReminders && Insights.isDayDone(data, reminder.target, day: today)
+            for weekday in Set(reminder.weekdays) where (1...7).contains(weekday) {
+                // Weekly repeating triggers keep working even if the app isn't opened for weeks.
+                // Smart reminders: when today's work is done, today's occurrence is replaced by a
+                // one-shot for next week (the repeating trigger returns at the next resync).
+                let trigger: UNCalendarNotificationTrigger
+                if weekday == todayWeekday, skipToday,
+                   let nextWeek = calendar.date(byAdding: .day, value: 7, to: now),
+                   let fire = calendar.date(bySettingHour: reminder.hour, minute: reminder.minute, second: 0, of: nextWeek) {
+                    trigger = UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)
+                } else {
+                    trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: reminder.hour, minute: reminder.minute, weekday: weekday), repeats: true)
+                }
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = L10n.t("reminder.body", language)
@@ -66,10 +73,8 @@ enum ReminderScheduler {
                 content.userInfo = ["ref": reminder.target.storageString]
                 content.threadIdentifier = reminder.target.storageString
                 content.categoryIdentifier = category
-                let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-                let request = UNNotificationRequest(identifier: "\(prefix)\(reminder.id.uuidString)-\(offset)",
-                                                    content: content,
-                                                    trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+                let request = UNNotificationRequest(identifier: "\(prefix)\(reminder.id.uuidString)-\(weekday)",
+                                                    content: content, trigger: trigger)
                 try? await center.add(request)
             }
         }

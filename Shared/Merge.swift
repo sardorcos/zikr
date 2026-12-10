@@ -11,7 +11,12 @@ enum DataMerge {
         var out = local
         out.onboardingDone = local.onboardingDone || remote.onboardingDone
         out.deleted = local.deleted.merging(remote.deleted) { max($0, $1) }
-        let gone = Set(out.deleted.keys)
+        let tombstones = out.deleted
+        // An item edited (or restored) after it was deleted elsewhere comes back; otherwise it stays deleted.
+        func isGone(_ key: String, updatedAt: Date) -> Bool {
+            guard let deletedAt = tombstones[key] else { return false }
+            return deletedAt >= updatedAt
+        }
 
         var counters: [Counter] = []
         let remoteCounters = Dictionary(remote.counters.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -21,7 +26,7 @@ enum DataMerge {
             counters.append(remoteCounters[c.id].map { mergeCounter(c, $0) } ?? c)
         }
         counters += remote.counters.filter { !seen.contains($0.id) }
-        out.counters = counters.filter { !gone.contains(ItemRef.counter($0.id).storageString) }
+        out.counters = counters.filter { !isGone(ItemRef.counter($0.id).storageString, updatedAt: $0.updatedAt) }
 
         var programs: [Program] = []
         let remotePrograms = Dictionary(remote.programs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -31,13 +36,18 @@ enum DataMerge {
             programs.append(remotePrograms[p.id].map { mergeProgram(p, $0) } ?? p)
         }
         programs += remote.programs.filter { !seen.contains($0.id) }
-        out.programs = programs.filter { !gone.contains(ItemRef.program($0.id).storageString) }
+        out.programs = programs.filter { !isGone(ItemRef.program($0.id).storageString, updatedAt: $0.updatedAt) }
 
         // Settings, reminders and the current item are per device: keep the local ones.
         out.reminders = local.reminders.filter { out.isLive($0.target) }
         if let active = out.active, !out.isLive(active) { out.active = nil }
         out.active = Actions.resolvedActive(out)
         return out
+    }
+
+    /// Whether two data sets agree on everything that sync carries (per-device settings ignored).
+    static func syncedEqual(_ a: ZikrData, _ b: ZikrData) -> Bool {
+        a.counters == b.counters && a.programs == b.programs && a.deleted == b.deleted && a.onboardingDone == b.onboardingDone
     }
 
     static func maxMerge(_ a: [String: Int], _ b: [String: Int]) -> [String: Int] {

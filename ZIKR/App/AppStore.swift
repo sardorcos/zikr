@@ -740,6 +740,16 @@ final class AppStore {
         sync.flush()
         var next = replacement
         next.onboardingDone = true
+        // For iCloud sync a restore is the newest edit: restored items win over older deletions,
+        // and items the backup doesn't contain count as deleted now.
+        let now = Date()
+        for i in next.counters.indices { next.counters[i].updatedAt = now; next.deleted[ItemRef.counter(next.counters[i].id).storageString] = nil }
+        for i in next.programs.indices { next.programs[i].updatedAt = now; next.deleted[ItemRef.program(next.programs[i].id).storageString] = nil }
+        let kept = Set(next.counters.map { ItemRef.counter($0.id).storageString } + next.programs.map { ItemRef.program($0.id).storageString })
+        for key in data.counters.map({ ItemRef.counter($0.id).storageString }) + data.programs.map({ ItemRef.program($0.id).storageString })
+        where !kept.contains(key) {
+            next.deleted[key] = now
+        }
         try file.replace(with: next)
         // Commits still on their way to the main thread belong to the old data: ignore them.
         syncEpoch = sync.startNewEpoch()

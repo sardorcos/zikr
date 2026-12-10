@@ -71,9 +71,11 @@ struct IncrementIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         do {
-            let result = try SharedActions.tap(ref: item?.ref)
-            await LiveActivitySync.refresh(milestone: result.outcome, ref: item?.ref)
-            return .result(value: result.value, dialog: IntentDialog(stringLiteral: MilestoneText.reply(result, ref: item?.ref)))
+            // Resolve "the current item" once, so the milestone alert goes only to its Live Activity.
+            let ref = item?.ref ?? DataFile.shared.peek().flatMap { Actions.resolvedActive($0) }
+            let result = try SharedActions.tap(ref: ref)
+            await LiveActivitySync.refresh(milestone: result.outcome, ref: ref)
+            return .result(value: result.value, dialog: IntentDialog(stringLiteral: MilestoneText.reply(result, ref: ref)))
         } catch {
             throw IntentFailure.from(error)
         }

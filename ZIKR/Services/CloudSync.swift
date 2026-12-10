@@ -54,7 +54,7 @@ final class CloudSync {
             for _ in 0..<3 {
                 let (record, remote) = try await fetch()
                 guard let merged = merge(remote) else { status = .off; return }
-                if let remote, remote == merged {
+                if let remote, DataMerge.syncedEqual(remote, merged) {
                     status = .synced(Date())
                     return
                 }
@@ -72,15 +72,18 @@ final class CloudSync {
         }
     }
 
+    struct UnreadableRemote: Error {}
+
     private func fetch() async throws -> (CKRecord?, ZikrData?) {
         do {
             let record = try await database.record(for: recordID)
             guard let asset = record["payload"] as? CKAsset, let url = asset.fileURL,
                   let compressed = try? Data(contentsOf: url),
-                  let raw = try? (compressed as NSData).decompressed(using: .zlib) as Data else {
-                return (record, nil)
+                  let raw = try? (compressed as NSData).decompressed(using: .zlib) as Data,
+                  let data = try? Migration.decodeBackup(raw) else {
+                // A copy exists but can't be read (e.g. written by a newer app version): never overwrite it.
+                throw UnreadableRemote()
             }
-            let data = try? Migration.decodeBackup(raw)
             return (record, data)
         } catch let error as CKError where error.code == .unknownItem {
             return (nil, nil)

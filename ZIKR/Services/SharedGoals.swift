@@ -37,6 +37,8 @@ final class SharedGoalsStore {
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private let cacheKey = "zikr.sharedGoals"
     @ObservationIgnored private let mineKey = "zikr.sharedGoals.mine"
+    @ObservationIgnored private let pendingKey = "zikr.sharedGoals.pending"
+    @ObservationIgnored private var flushing = false
 
     private init() {
         if let raw = UserDefaults.standard.data(forKey: cacheKey),
@@ -44,7 +46,10 @@ final class SharedGoalsStore {
             goals = cached
         }
         mine = UserDefaults.standard.dictionary(forKey: mineKey) as? [String: Int] ?? [:]
+        pending = UserDefaults.standard.dictionary(forKey: pendingKey) as? [String: Int] ?? [:]
     }
+
+    private func savePending() { UserDefaults.standard.set(pending, forKey: pendingKey) }
 
     // MARK: Reading
 
@@ -68,7 +73,12 @@ final class SharedGoalsStore {
             for zone in joined {
                 if let goal = try? await load(zone.zoneID, in: container.sharedCloudDatabase, isOwner: false) { result.append(goal) }
             }
-            goals = result.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+            // Taps not uploaded yet stay visible in the totals.
+            goals = result.map { goal in
+                var g = goal
+                g.total += pending[goal.id] ?? 0
+                return g
+            }.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
             lastError = nil
             if let raw = try? JSONEncoder().encode(goals) { UserDefaults.standard.set(raw, forKey: cacheKey) }
         } catch {
@@ -163,6 +173,7 @@ final class SharedGoalsStore {
 
     func add(_ amount: Int, to goal: SharedGoal) {
         pending[goal.id, default: 0] += amount
+        savePending()
         mine[goal.id, default: 0] += amount
         UserDefaults.standard.set(mine, forKey: mineKey)
         if let i = goals.firstIndex(where: { $0.id == goal.id }) { goals[i].total += amount }
@@ -176,6 +187,9 @@ final class SharedGoalsStore {
 
     /// Sends pending taps as one Contribution per goal. Kept if the upload fails.
     func flush() async {
+        guard !flushing else { return }
+        flushing = true
+        defer { flushing = false }
         for (goalID, amount) in pending where amount != 0 {
             guard let goal = goals.first(where: { $0.id == goalID }) else { continue }
             let zoneID = CKRecordZone.ID(zoneName: goal.zoneName, ownerName: goal.ownerName)
@@ -183,11 +197,18 @@ final class SharedGoalsStore {
             let record = CKRecord(recordType: "Contribution", recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID))
             record["amount"] = amount as NSNumber
             record["at"] = Date() as NSDate
+            // Taken out before the upload so a concurrent tap is never sent twice; put back on failure.
+            pending[goalID, default: 0] -= amount
+            savePending()
             do {
                 let results = try await database.modifyRecords(saving: [record], deleting: [])
-                if case .failure(_)? = results.saveResults[record.recordID] { continue }
-                pending[goalID, default: 0] -= amount
+                if case .failure(_)? = results.saveResults[record.recordID] {
+                    pending[goalID, default: 0] += amount
+                    savePending()
+                }
             } catch {
+                pending[goalID, default: 0] += amount
+                savePending()
                 lastError = (error as NSError).localizedDescription
             }
         }

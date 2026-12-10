@@ -248,7 +248,7 @@ extension ItemExtras {
         self.init()
         color = max(0, c.value(.color, default: 0))
         symbol = c.value(.symbol, default: "circle.circle")
-        planDays = c.value(.planDays, default: []).filter { (1...7).contains($0) }
+        planDays = c.value(.planDays, default: [Int]()).filter { (1...7).contains($0) }
         weeklyGoal = c.optional(.weeklyGoal)
         monthlyGoal = c.optional(.monthlyGoal)
         sessions = c.lossyArray(.sessions)
@@ -258,7 +258,9 @@ extension ItemExtras {
 
     /// Extends the current session or starts a new one.
     mutating func recordTap(at now: Date) {
-        if var last = sessions.last, now.timeIntervalSince(last.end) < TapSession.gap, now >= last.start {
+        // A backdated tap (e.g. from the watch) older than the last session is not tracked as a session.
+        if let last = sessions.last, now < last.start { return }
+        if var last = sessions.last, now.timeIntervalSince(last.end) < TapSession.gap {
             last.end = max(last.end, now)
             last.taps += 1
             sessions[sessions.count - 1] = last

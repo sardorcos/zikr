@@ -85,7 +85,7 @@ struct RecoveryView: View {
 
     private var problemFile: URL? {
         switch issue {
-        case .corrupt(let url): return url ?? store.file.quarantinedFiles().first
+        case .corrupt(let url): return url ?? store.file.quarantinedFiles().first { $0.lastPathComponent.hasPrefix("corrupt-") }
         case .newerVersion: return store.file.url
         case .unavailable: return nil
         }
